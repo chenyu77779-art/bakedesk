@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "bakedesk": {
+      "command": "C:\\Users\\c1\\.gemini\\antigravity\\scratch\\bakedesk\\.venv\\Scripts\\python.exe",
+      "args": [
+        "C:\\Users\\c1\\.gemini\\antigravity\\scratch\\bakedesk\\mcp_server\\server.py"
+      ],
+      "env": {
+        "PYTHONUTF8": "1"
+      }
+    }
+  }
+}
