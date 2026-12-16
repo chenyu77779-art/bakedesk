@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>焙单助手 BakeDesk · 校园私房定制蛋糕点单与排单台账</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- 顶部导航栏：品牌 + 双视角一键切换 + 实时同步 -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-logo" aria-hidden="true">🎂</span>
+        <div>
+          <h1 class="brand-title">焙单助手 <span class="brand-en">BakeDesk</span></h1>
+          <p class="brand-sub">校园私房定制 · 点单防爆单 · 原料缺口预警</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="role-switch" role="tablist" aria-label="视角切换">
+          <button id="btnRoleCustomer" class="role-btn active" data-role="customer" role="tab" aria-selected="true">
+            🍰 顾客点单端
+          </button>
+          <button id="btnRoleMerchant" class="role-btn" data-role="merchant" role="tab" aria-selected="false">
+            👩‍🍳 商家工作台
+            <span id="merchantAlertBadge" class="badge-dot hidden">0</span>
+          </button>
+        </div>
+        <button id="btnGlobalSync" class="icon-btn" title="立即刷新同步最新数据（含 MCP 智能体变更）">
+          <span class="sync-icon">↻</span>
+          <span class="sync-text">同步</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 全局 Toast 通知容器 -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <!-- 主内容容器 -->
+  <main class="main-wrap">
+
+    <!-- ==================== 视角一：顾客定制端（类小程序 H5） ==================== -->
+    <section id="viewCustomer" class="view-section active">
+      <div class="miniapp-shell">
+        <!-- 模拟抖音/小红书主页挂载提示条 -->
+        <div class="miniapp-banner">
+          <div class="miniapp-shop-meta">
+            <span class="shop-tag">校园私房手作 · 每日限量现做</span>
+            <span class="shop-status"><span class="live-dot"></span> 接单中 · 透明进度追踪</span>
+          </div>
+          <div class="sub-tabs" role="tablist">
+            <button id="tabCustOrder" class="sub-tab active" data-cust-tab="order">✨ DIY 定制下单</button>
+            <button id="tabCustTrack" class="sub-tab" data-cust-tab="track">📦 查制作进度</button>
+          </div>
+        </div>
+
+        <!-- 顾客子页 1：DIY 互动定制下单 -->
+        <div id="custPanelOrder" class="cust-panel active">
+
+          <!-- 互动 DIY 蛋糕工坊预览台 -->
+          <div class="diy-stage-card" id="diyStageCard">
+            <div class="diy-stage-header">
+              <div>
+                <span class="diy-eyebrow">互动 DIY 蛋糕台 · 100% 动物淡奶油</span>
+                <div class="diy-live-spec" id="diyLiveSpec">6寸毛坯戚风胚 · 请选择夹心塞入</div>
+              </div>
+              <div class="diy-stage-btns">
+                <button type="button" id="btnPeekFilling" class="peek-btn">👀 掀开看夹心</button>
+              </div>
+            </div>
+
+            <!-- 忌口安心贴纸 / 过敏冲突浮条 -->
+            <div id="diyAllergyRibbon" class="diy-allergy-ribbon hidden"></div>
+
+            <!-- 纯 SVG 可动画 DIY 蛋糕舞台 -->
+            <div class="cake-viewport" id="cakeViewport">
+              <div class="cake-action-caption" id="cakeActionCaption">点击下方夹心与配饰，亲手装点你的专属蛋糕 ✨</div>
+              <svg id="diyCakeSvg" class="cake-svg size-6" viewBox="0 0 320 250" xmlns="http://www.w3.org/2000/svg" aria-label="DIY定制蛋糕实时预览">
+                <defs>
+                  <radialGradient id="plateGrad" cx="50%" cy="40%" r="55%">
+                    <stop offset="0%" stop-color="#FFFFFF" />
+                    <stop offset="75%" stop-color="#F6EDE4" />
+                    <stop offset="100%" stop-color="#E8D8C8" />
+                  </radialGradient>
+                  <linearGradient id="spongeGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stop-color="#F6D59B" />
+                    <stop offset="100%" stop-color="#E7B76E" />
+                  </linearGradient>
+                  <linearGradient id="creamGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stop-color="#FFFDF9" />
+                    <stop offset="100%" stop-color="#F9EFE4" />
+                  </linearGradient>
+                  <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
+                    <feDropShadow dx="0" dy="5" stdDeviation="5" flood-color="#7A4B2A" flood-opacity="0.14" />
+                  </filter>
+                </defs>
+
+                <!-- 柔光底影与奶油瓷盘 -->
+                <ellipse cx="160" cy="218" rx="112" ry="18" fill="#E9D8C7" opacity="0.55" />
+                <ellipse cx="160" cy="212" rx="106" ry="17" fill="url(#plateGrad)" stroke="#E3CEB9" stroke-width="2" />
+                <ellipse cx="160" cy="211" rx="84" ry="11" fill="none" stroke="#EFE2D4" stroke-width="1.2" />
+
+                <!-- 整个蛋糕缩放组 -->
+                <g id="cakeScaleGroup" class="cake-scale-group">
+
+                  <!-- 下层毛坯戚风蛋糕胚（固定在盘上） -->
+                  <g id="cakeBottomLayer" filter="url(#softShadow)">
+                    <!-- 毛坯底层侧面 -->
+                    <path d="M 86 155 L 86 196 Q 160 212 234 196 L 234 155 Z" fill="url(#spongeGrad)" stroke="#D9A355" stroke-width="1.5" />
+                    <!-- 底层顶面（掀开时可见内部戚风纹理） -->
+                    <ellipse cx="160" cy="155" rx="74" ry="14" fill="#FBE2B4" stroke="#E2B26B" stroke-width="1.2" />
+                    <!-- 细腻戚风气孔纹理 -->
+                    <circle cx="112" cy="176" r="2" fill="#D59A4B" opacity="0.45" />
+                    <circle cx="136" cy="186" r="1.6" fill="#D59A4B" opacity="0.4" />
+                    <circle cx="195" cy="178" r="2.2" fill="#D59A4B" opacity="0.45" />
+                    <circle cx="212" cy="188" r="1.5" fill="#D59A4B" opacity="0.35" />
+                  </g>
+
+                  <!-- 动态夹心层（选择口味时从上方落入塞进蛋糕中间！） -->
+                  <g id="cakeFillingLayer" class="cake-filling-layer"></g>
+
+                  <!-- 上层蛋糕胚 + 奶油外衣 + 顶部装饰（选择夹心时会优雅掀盖再压回！） -->
+                  <g id="cakeTopAssembly" class="cake-top-assembly">
+                    <!-- 上层毛坯戚风 -->
+                    <path d="M 86 112 L 86 150 Q 160 165 234 150 L 234 112 Z" fill="url(#spongeGrad)" stroke="#D9A355" stroke-width="1.5" />
+                    <!-- 柔和奶油抹面外衣（选择夹心或换色后温柔披上，初始毛坯时隐藏） -->
+                    <path id="cakeFrostingCoat" class="cake-frosting-coat uncoated"
+                      d="M 84 112 L 84 143 Q 98 153 114 144 Q 130 155 148 145 Q 166 156 184 145 Q 202 155 218 144 Q 230 151 236 142 L 236 112 Z"
+                      fill="url(#creamGrad)" stroke="#EEDFD0" stroke-width="1.4" />
+                    <!-- 蛋糕顶面（毛坯为戚风色，抹面后切换为所选奶油色） -->
+                    <ellipse id="cakeTopSurface" cx="160" cy="112" rx="76" ry="15" fill="#FBE2B4" stroke="#E2B26B" stroke-width="1.5" />
+                    <!-- 顶边奶油挤花小珠子（抹面后浮现） -->
+                    <g id="cakeCreamPiping" class="cake-cream-piping uncoated" fill="#FFF9F0" stroke="#ECDAC8" stroke-width="1">
+                      <circle cx="96" cy="112" r="5" />
+                      <circle cx="114" cy="105" r="5" />
+                      <circle cx="136" cy="101" r="5" />
+                      <circle cx="160" cy="100" r="5.5" />
+                      <circle cx="184" cy="101" r="5" />
+                      <circle cx="206" cy="105" r="5" />
+                      <circle cx="224" cy="112" r="5" />
+                    </g>
+
+                    <!-- 法式马卡龙/珍珠糖围边插件层 -->
+                    <g id="addonMacaronLayer" class="addon-layer"></g>
+                    <!-- 顶部水果加量插件层 -->
+                    <g id="addonFruitLayer" class="addon-layer"></g>
+                    <!-- 复古珍珠皇冠插件层 -->
+                    <g id="addonCrownLayer" class="addon-layer"></g>
+                    <!-- 金色数字蜡烛插件层 -->
+                    <g id="addonCandleLayer" class="addon-layer"></g>
+                  </g>
+
+                  <!-- 丝绒蝴蝶结飘带装饰层 -->
+                  <g id="addonRibbonLayer" class="addon-layer"></g>
+
+                  <!-- 正前方实时巧克力写字贺卡牌 -->
+                  <g id="cakeCardPlaque" class="cake-card-plaque hidden">
+                    <rect x="108" y="168" width="104" height="24" rx="7" fill="#5A3320" stroke="#F4D39E" stroke-width="1.5" />
+                    <text id="cakeCardTextSvg" x="160" y="184" text-anchor="middle" fill="#FFF4DE" font-size="10.5" font-weight="600"></text>
+                  </g>
+                </g>
+              </svg>
+            </div>
+          </div>
+
+          <!-- 定制表单卡片流 -->
+          <form id="customerOrderForm" class="order-form" novalidate>
+            <!-- Step 1: 选日期（防爆单可视化产能日历） -->
+            <div class="form-card">
+              <div class="form-card-head">
+                <h3><span class="step-num">1</span> 选择取货 / 配送日期</h3>
+                <span class="hint-pill">每日限量 5.0 产能点 · 满载自动禁选</span>
+              </div>
+              <div id="calendarGrid" class="calendar-grid">
+                <div class="skeleton-row">正在加载未来 7 天档期余量...</div>
+              </div>
+
+              <div class="sub-field-group">
+                <label class="field-label">交付时段</label>
+                <div id="slotPills" class="pill-group"></div>
+              </div>
+
+              <div class="sub-field-group">
+                <label class="field-label">交付方式</label>
+                <div id="deliveryTypePills" class="pill-group"></div>
+              </div>
+
+              <div id="addressFieldWrap" class="sub-field-group hidden">
+                <label class="field-label" for="inputAddress">校门口配送地址 <span class="req">*</span></label>
+                <input id="inputAddress" type="text" class="text-input" placeholder="如：西门保安亭 / 北门食堂门口" maxlength="80" />
+                <div class="quick-chips">
+                  <button type="button" class="chip-btn" data-fill-address="西门保安亭">西门保安亭</button>
+                  <button type="button" class="chip-btn" data-fill-address="北门食堂门口">北门食堂门口</button>
+                  <button type="button" class="chip-btn" data-fill-address="南门快递驿站">南门快递驿站</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Step 2: 选尺寸与口味夹心（联动 DIY 蛋糕动画！） -->
+            <div class="form-card">
+              <div class="form-card-head">
+                <h3><span class="step-num">2</span> 挑选蛋糕尺寸与夹心</h3>
+                <span class="hint-pill">点选即刻塞入上方蛋糕 🍓</span>
+              </div>
+
+              <label class="field-label">选择尺寸</label>
+              <div id="sizeGrid" class="option-grid cols-3"></div>
+
+              <label class="field-label mt-14">选择网红夹心（点选立即掀盖塞入毛坯胚）</label>
+              <div id="flavorGrid" class="option-grid cols-2"></div>
+
+              <label class="field-label mt-14">韩系 ins 奶油抹面色系（免费换色）</label>
+              <div id="frostingColorRow" class="color-swatch-row"></div>
+
+              <label class="field-label mt-14">DIY 颜值配件（可多选，实时装点蛋糕）</label>
+              <div id="addonGrid" class="option-grid cols-2"></div>
+            </div>
+
+            <!-- Step 3: 写字、忌口与联系称呼 -->
+            <div class="form-card">
+              <div class="form-card-head">
+                <h3><span class="step-num">3</span> 贺卡写字、忌口与取货信息</h3>
+                <span class="hint-pill">脱敏仅留称呼与尾号</span>
+              </div>
+
+              <div class="sub-field-group">
+                <label class="field-label" for="inputCardText">蛋糕牌 / 贺卡写字（同步显示在蛋糕上）</label>
+                <input id="inputCardText" type="text" class="text-input" placeholder="例如：小雨20岁快乐" maxlength="24" />
+              </div>
+
+              <div class="sub-field-group">
+                <label class="field-label" for="inputAllergies">忌口 / 过敏原标注（商家端自动标红防漏）</label>
+                <input id="inputAllergies" type="text" class="text-input" placeholder="无特殊忌口可留空；如有过敏务必注明" maxlength="60" />
+                <div class="quick-chips">
+                  <button type="button" class="chip-btn" data-add-allergy="少糖">少糖</button>
+                  <button type="button" class="chip-btn" data-add-allergy="少奶油">少奶油</button>
+                  <button type="button" class="chip-btn danger-chip" data-add-allergy="坚果过敏">⚠️ 坚果过敏</button>
+                  <button type="button" class="chip-btn danger-chip" data-add-allergy="不要芒果">⚠️ 不要芒果</button>
+                  <button type="button" class="chip-btn" data-add-allergy="不放酒精">不放酒精</button>
+                </div>
+              </div>
+
+              <!-- 实时过敏冲突或产能不足拦截提示条 -->
+              <div id="formGuardAlert" class="guard-alert hidden"></div>
+
+              <div class="two-col-inputs">
+                <div class="sub-field-group">
+                  <label class="field-label" for="inputCustomerName">你的称呼 / 昵称 <span class="req">*</span></label>
+                  <input id="inputCustomerName" type="text" class="text-input" placeholder="如：阿梨 / 陈同学" maxlength="20" required />
+                </div>
+                <div class="sub-field-group">
+                  <label class="field-label" for="inputPhoneTail">手机尾号（查进度用）</label>
+                  <input id="inputPhoneTail" type="text" class="text-input" placeholder="4位尾号，如 8821" maxlength="4" inputmode="numeric" />
+                </div>
+              </div>
+
+              <div class="sub-field-group">
+                <label class="field-label" for="inputNotes">其他备注（色系偏好等）</label>
+                <input id="inputNotes" type="text" class="text-input" placeholder="如：希望奶油颜色偏淡粉色系" maxlength="100" />
+              </div>
+            </div>
+
+            <!-- 底部类小程序悬浮结算栏 -->
+            <div class="sticky-checkout">
+              <div class="checkout-price-box">
+                <div class="checkout-total">
+                  <span class="currency">¥</span>
+                  <span id="quoteTotalPrice">--</span>
+                  <span class="deposit-tag" id="quoteDepositTag">定金 ¥--</span>
+                </div>
+                <div class="checkout-breakdown" id="quoteBreakdownText">实时精准核价中...</div>
+              </div>
+              <button type="submit" id="btnSubmitOrder" class="primary-cta">
+                立即提交定制单
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- 顾客子页 2：淘宝快递式制作进度追踪 -->
+        <div id="custPanelTrack" class="cust-panel">
+          <div class="form-card">
+            <div class="form-card-head">
+              <h3>📦 实时查询蛋糕制作进度</h3>
+              <span class="hint-pill">店主或 MCP 更新后实时同步</span>
+            </div>
+            <div class="search-bar-row">
+              <input id="inputTrackQuery" type="text" class="text-input" placeholder="输入订单号、昵称或手机后4位（如：阿梨 / 5567）" />
+              <button type="button" id="btnTrackSearch" class="secondary-cta">查询</button>
+            </div>
+            <div class="quick-track-samples">
+              <span class="sample-label">快捷体验：</span>
+              <div id="trackQuickButtons" class="quick-chips"></div>
+            </div>
+          </div>
+
+          <div id="trackResultContainer" class="track-results">
+            <div class="empty-state">
+              <div class="empty-emoji">🎂</div>
+              <p>输入订单号或点击上方快捷体验单，即可像查快递一样实时看蛋糕制作进度</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 视角二：商家工作台（排单 + 存货补料预警） ==================== -->
+    <section id="viewMerchant" class="view-section">
+      <!-- 顶部 4 张经营指标卡 -->
+      <div class="kpi-grid" id="merchantKpiGrid">
+        <div class="kpi-card">
+          <div class="kpi-label">今日产能负荷</div>
+          <div class="kpi-value" id="kpiTodayCap">-- / 5.0</div>
+          <div class="progress-bar"><div class="progress-fill" id="kpiTodayCapBar" style="width:0%"></div></div>
+          <div class="kpi-sub" id="kpiTodayOrders">今日有效 -- 单</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">明日排单压力</div>
+          <div class="kpi-value" id="kpiTomorrowCap">-- / 5.0</div>
+          <div class="progress-bar"><div class="progress-fill" id="kpiTomorrowCapBar" style="width:0%"></div></div>
+          <div class="kpi-sub" id="kpiTomorrowStatus">加载中...</div>
+        </div>
+        <div class="kpi-card clickable" id="kpiAllergyCard" title="点击快速筛选所有高危忌口单">
+          <div class="kpi-label">待做高危忌口单</div>
+          <div class="kpi-value text-danger" id="kpiAllergyCount">0</div>
+          <div class="kpi-sub">含过敏原/特殊忌口，点击直达筛选</div>
+        </div>
+        <div class="kpi-card clickable" id="kpiShortageCard" title="点击直达原料补货预警">
+          <div class="kpi-label">急需补货原料</div>
+          <div class="kpi-value text-danger" id="kpiShortageCount">0</div>
+          <div class="kpi-sub" id="kpiRestockCost">预计采购 ¥0 · 点击去补料</div>
+        </div>
+      </div>
+
+      <!-- 商家功能 Tab -->
+      <div class="merchant-tabs-bar">
+        <div class="sub-tabs" role="tablist">
+          <button id="tabMerchOrders" class="sub-tab active" data-merch-tab="orders">📋 排单与状态推进</button>
+          <button id="tabMerchInventory" class="sub-tab" data-merch-tab="inventory">
+            📦 存货与自动补料预警
+            <span id="invTabBadge" class="badge-pill hidden">0</span>
+          </button>
+          <button id="tabMerchBrief" class="sub-tab" data-merch-tab="brief">🗓️ 每日排程与备料简报</button>
+        </div>
+        <button type="button" id="btnResetDemo" class="ghost-btn" title="恢复为初始 30 天演示数据">
+          ↺ 重置演示数据
+        </button>
+      </div>
+
+      <!-- 商家子页 1：排单台账与状态推进 -->
+      <div id="merchPanelOrders" class="merch-panel active">
+        <div class="filter-bar">
+          <div class="filter-chips" id="merchDateFilters">
+            <button type="button" class="filter-chip active" data-date-filter="upcoming">近期活跃</button>
+            <button type="button" class="filter-chip" data-date-filter="today">今天</button>
+            <button type="button" class="filter-chip" data-date-filter="tomorrow">明天</button>
+            <button type="button" class="filter-chip" data-date-filter="day2">后天</button>
+            <button type="button" class="filter-chip" data-date-filter="all">全部历史</button>
+          </div>
+          <div class="filter-right">
+            <select id="selectMerchStatus" class="select-input" aria-label="按状态筛选">
+              <option value="all">全部状态</option>
+              <option value="accepted">已接单（待备料）</option>
+              <option value="prepping">备料中</option>
+              <option value="making">裱花制作中</option>
+              <option value="ready">待自提/配送中</option>
+              <option value="completed">已送达完成</option>
+              <option value="cancelled">已取消</option>
+            </select>
+            <label class="toggle-check">
+              <input type="checkbox" id="chkAllergyOnly" />
+              <span>仅看忌口红标</span>
+            </label>
+            <input id="inputMerchSearch" type="text" class="text-input compact" placeholder="搜单号/昵称/忌口" />
+          </div>
+        </div>
+
+        <div id="merchOrderList" class="merch-order-list">
+          <div class="skeleton-row">正在加载排单台账...</div>
+        </div>
+      </div>
+
+      <!-- 商家子页 2：存货台账与 BOM 自动补料预警 -->
+      <div id="merchPanelInventory" class="merch-panel">
+        <div class="restock-hero" id="restockHeroBox">
+          <div class="restock-hero-head">
+            <div>
+              <h3>🚨 智能原料缺口采购清单（未来 2 天待做订单自动折算）</h3>
+              <p id="restockWindowDesc" class="muted-text">根据待备料订单的 BOM 配方实时对比当前冰箱存量，零手算误差</p>
+            </div>
+            <button type="button" id="btnCopyPurchaseList" class="secondary-cta">📋 复制采购清单</button>
+          </div>
+          <div id="purchaseListCards" class="purchase-list-grid"></div>
+        </div>
+
+        <div class="inventory-section-card">
+          <div class="form-card-head">
+            <h3>🧊 冰箱与耗材实时台账</h3>
+            <span class="hint-pill">订单推进到「备料中」自动扣料，绝不重复扣减</span>
+          </div>
+          <div class="table-scroll">
+            <table class="inv-table">
+              <thead>
+                <tr>
+                  <th>原料名称</th>
+                  <th>当前库存</th>
+                  <th>待做总需求</th>
+                  <th>预计余量</th>
+                  <th>状态预警</th>
+                  <th>快捷入库</th>
+                </tr>
+              </thead>
+              <tbody id="inventoryTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="inventory-section-card">
+          <div class="form-card-head">
+            <h3>🧾 最近库存变动流水</h3>
+            <span class="hint-pill">入库与订单领料全程留痕</span>
+          </div>
+          <div id="inventoryLogsList" class="logs-list"></div>
+        </div>
+      </div>
+
+      <!-- 商家子页 3：每日排程与备料简报 -->
+      <div id="merchPanelBrief" class="merch-panel">
+        <div class="brief-controls">
+          <label for="inputBriefDate" class="field-label inline">选择简报日期：</label>
+          <input id="inputBriefDate" type="date" class="text-input compact" />
+          <button type="button" id="btnRefreshBrief" class="secondary-cta">生成当日排程与备料简报</button>
+        </div>
+        <div id="briefContentBox" class="brief-content">
+          <div class="skeleton-row">正在生成排程简报...</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 下单成功弹窗（支持一键跳转查进度） -->
+  <div id="orderSuccessModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-emoji">🎉</div>
+      <h3>定制单已提交成功！</h3>
+      <p class="muted-text">店主已锁定你的当日档期，你可以随时凭订单号查看实时制作进度。</p>
+      <div class="order-id-box">
+        <span class="order-id-label">专属订单号</span>
+        <strong id="modalOrderId">BK-XXXXXXXX-XX</strong>
+      </div>
+      <div id="modalOrderSummary" class="modal-summary"></div>
+      <div class="modal-actions">
+        <button type="button" id="btnModalTrackNow" class="primary-cta full">📦 立即查看制作进度</button>
+        <button type="button" id="btnModalClose" class="ghost-btn full">继续浏览</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 自定义补货入库弹窗 -->
+  <div id="restockModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card left-align">
+      <h3 id="restockModalTitle">原料采购入库</h3>
+      <p id="restockModalSub" class="muted-text"></p>
+      <div class="sub-field-group">
+        <label class="field-label" for="inputRestockQty">本次入库数量</label>
+        <input id="inputRestockQty" type="number" step="any" class="text-input" />
+      </div>
+      <div class="sub-field-group">
+        <label class="field-label" for="inputRestockReason">备注说明</label>
+        <input id="inputRestockReason" type="text" class="text-input" value="采购补货入库" maxlength="60" />
+      </div>
+      <div class="modal-actions row">
+        <button type="button" id="btnCancelRestock" class="ghost-btn">取消</button>
+        <button type="button" id="btnConfirmRestock" class="primary-cta">确认入库</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
