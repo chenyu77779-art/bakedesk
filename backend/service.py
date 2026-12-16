@@ -20,6 +20,7 @@ from .config import (
     DELIVERY_SLOTS,
     DEPOSIT_RATE,
     FLAVOR_RULES,
+    FROSTING_COLORS,
     ORDER_STATUS_FLOW,
     ORDER_STATUS_MAP,
     SIZE_RULES,
@@ -47,11 +48,22 @@ def get_catalog() -> dict[str, Any]:
             {
                 "code": k,
                 "name": v["name"],
+                "tag": v.get("tag", ""),
                 "extra_price": v["extra_price"],
                 "desc": v["desc"],
                 "contains_nuts": bool(v.get("contains_nuts", False)),
             }
             for k, v in FLAVOR_RULES.items()
+        ],
+        "frosting_colors": [
+            {
+                "code": k,
+                "name": v["name"],
+                "hex_top": v["hex_top"],
+                "hex_side": v["hex_side"],
+                "stroke": v["stroke"],
+            }
+            for k, v in FROSTING_COLORS.items()
         ],
         "addons": [
             {
@@ -118,10 +130,12 @@ def check_allergy_conflict(flavor_code: str, allergies: str = "") -> str | None:
     flavor_cfg = FLAVOR_RULES.get(flavor_code, {})
     if flavor_cfg.get("contains_nuts") and any(kw in allergies for kw in NUT_ALLERGY_KEYWORDS):
         return f"高危过敏冲突：所选口味「{flavor_cfg['name']}」含坚果成分，但备注包含「{allergies}」，请立即联系顾客更换口味！"
-    if flavor_code == "mango_pomelo" and "芒果" in allergies:
-        return f"高危忌口冲突：所选口味「{flavor_cfg['name']}」为芒果夹心，但备注包含「{allergies}」，请更换口味！"
-    if flavor_code in ("strawberry_cream", "strawberry_taro") and "草莓" in allergies:
+    if flavor_code == "mango_sago" and "芒果" in allergies:
+        return f"高危忌口冲突：所选口味「{flavor_cfg['name']}」含鲜芒果丁，但备注包含「{allergies}」，请更换口味！"
+    if flavor_code in ("strawberry_mochi", "pistachio_berry") and "草莓" in allergies:
         return f"高危忌口冲突：所选口味「{flavor_cfg['name']}」含新鲜草莓，但备注包含「{allergies}」，请更换口味！"
+    if flavor_code == "matcha_chestnut" and ("抹茶" in allergies or "茶" in allergies or "栗子" in allergies):
+        return f"高危忌口冲突：所选口味「{flavor_cfg['name']}」含抹茶/板栗，但备注包含「{allergies}」，请更换口味！"
     return None
 
 
@@ -381,6 +395,11 @@ def _row_to_order_dict(row, events: list[dict] | None = None) -> dict[str, Any]:
     d["addons"] = addons
     d["addon_names"] = [ADDON_RULES[a]["name"] for a in addons if a in ADDON_RULES]
     d["size_label"] = SIZE_RULES.get(d["size_inch"], {}).get("label", f"{d['size_inch']}寸")
+    frosting_code = d.get("frosting_color") or "ivory"
+    d["frosting_color"] = frosting_code
+    frosting_cfg = FROSTING_COLORS.get(frosting_code, FROSTING_COLORS["ivory"])
+    d["frosting_color_name"] = frosting_cfg["name"]
+    d["frosting_hex"] = frosting_cfg["hex_side"]
     d["delivery_type_name"] = DELIVERY_RULES.get(d["delivery_type"], {}).get("name", d["delivery_type"])
     status_info = ORDER_STATUS_MAP.get(d["status"], {"label": d["status"], "desc": ""})
     d["status_label"] = status_info["label"]
@@ -402,6 +421,7 @@ def create_order(
     delivery_type: str = "pickup",
     delivery_address: str = "",
     addons: list[str] | None = None,
+    frosting_color: str = "ivory",
     card_text: str = "",
     allergies: str = "",
     customer_phone_tail: str = "0000",
@@ -435,6 +455,7 @@ def create_order(
         raise ValueError(quote["allergy_conflict_warning"])
 
     addon_list = [item["code"] for item in quote["breakdown"]["addons"]]
+    frosting_key = frosting_color if frosting_color in FROSTING_COLORS else "ivory"
     deposit = quote["deposit_required"] if deposit_paid is None else round(float(deposit_paid), 2)
     allergies_clean = allergies.strip()
     has_alert = 1 if allergies_clean else 0
@@ -455,11 +476,11 @@ def create_order(
             INSERT INTO orders (
                 id, customer_name, customer_phone_tail, source,
                 delivery_date, delivery_slot, delivery_type, delivery_address,
-                size_inch, flavor_code, flavor_name, addons_json,
+                size_inch, flavor_code, flavor_name, frosting_color, addons_json,
                 card_text, allergies, has_allergy_alert,
                 capacity_cost, total_price, deposit_paid,
                 status, stock_deducted, notes, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'accepted', 0, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'accepted', 0, ?, ?, ?)
             """,
             (
                 order_id,
@@ -473,6 +494,7 @@ def create_order(
                 size_inch,
                 flavor_code,
                 quote["flavor_name"],
+                frosting_key,
                 json.dumps(addon_list, ensure_ascii=False),
                 card_text.strip(),
                 allergies_clean,

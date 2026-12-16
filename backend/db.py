@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS orders (
     size_inch INTEGER NOT NULL,
     flavor_code TEXT NOT NULL,
     flavor_name TEXT NOT NULL,
+    frosting_color TEXT NOT NULL DEFAULT 'ivory',
     addons_json TEXT NOT NULL DEFAULT '[]',
     card_text TEXT NOT NULL DEFAULT '',
     allergies TEXT NOT NULL DEFAULT '',
@@ -118,10 +119,14 @@ CREATE TABLE IF NOT EXISTS inventory_logs (
 
 
 def init_db(db_path: Path | str | None = None) -> Path:
-    """初始化表结构并确保所有基础原料记录存在。"""
+    """初始化表结构并确保所有基础原料记录存在（含轻量字段迁移兼容）。"""
     target = Path(db_path) if db_path else DEFAULT_DB_PATH
     with db_session(target) as conn:
         conn.executescript(SCHEMA_SQL)
+        # 兼容旧库平滑补齐 frosting_color 字段
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(orders)").fetchall()}
+        if "frosting_color" not in cols:
+            conn.execute("ALTER TABLE orders ADD COLUMN frosting_color TEXT NOT NULL DEFAULT 'ivory'")
         ts = now_str()
         for item in INGREDIENT_CATALOG:
             conn.execute(
