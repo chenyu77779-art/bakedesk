@@ -6,6 +6,10 @@
 
 from __future__ import annotations
 
+import base64
+from contextlib import asynccontextmanager
+import re
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -15,10 +19,11 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .config import PROJECT_ROOT
+from .config import DATA_DIR, PROJECT_ROOT
 from .db import init_db
 from .seed_data import seed_demo_data
 from .service import (
+    attach_order_photo,
     calculate_quote,
     check_capacity_and_stock,
     check_daily_capacity,
@@ -35,11 +40,24 @@ from .service import (
 )
 
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
+UPLOADS_DIR = DATA_DIR / "uploads"
+UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    """服务启动时确保数据库初始化；若为空库则自动灌入 30 天脱敏演示数据。"""
+    init_db()
+    existing = list_orders(limit=1)
+    if not existing:
+        seed_demo_data(reset=True)
+    yield
+
 
 app = FastAPI(
     title="焙单助手 BakeDesk API",
     description="校园私房定制蛋糕点单进度追踪 + 商家排单防爆单与原料缺口补货预警系统",
     version="1.0.0",
+    lifespan=_lifespan,
 )
 
 app.add_middleware(
@@ -87,13 +105,9 @@ class RestockRequest(BaseModel):
     reason: str = Field(default="采购入库", max_length=100)
 
 
-@app.on_event("startup")
-def _startup_init() -> None:
-    """服务启动时确保数据库初始化；若为空库则自动灌入 30 天脱敏演示数据。"""
-    init_db()
-    existing = list_orders(limit=1)
-    if not existing:
-        seed_demo_data(reset=True)
+class UploadPhotoRequest(BaseModel):
+    image_data_url: str = Field(..., description="前端压缩后的 data:image/...;base64,... 图片数据")
+    note: str = Field(default="新鲜出炉成品拍照打卡，期待你的好评！", max_length=160)
 
 
 @app.get("/api/health")
@@ -139,7 +153,6 @@ def api_quote(payload: QuoteRequest) -> dict[str, Any]:
         return calculate_quote(
             size_inch=payload.size_inch,
             flavor_code=payload.flavor_code,
-            frosting_color=payload.frosting_color,
             addons=payload.addons,
             delivery_type=payload.delivery_type,
             allergies=payload.allergies,
@@ -155,7 +168,6 @@ def api_check_capacity_stock(payload: QuoteRequest, delivery_date: str = Query(.
             delivery_date=delivery_date,
             size_inch=payload.size_inch,
             flavor_code=payload.flavor_code,
-            frosting_color=payload.frosting_color,
             addons=payload.addons,
         )
     except ValueError as exc:
@@ -228,6 +240,36 @@ def api_update_order_status(order_id: str, payload: UpdateStatusRequest) -> dict
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.post("/api/orders/{order_id}/photo")
+def api_upload_order_photo(order_id: str, payload: UploadPhotoRequest) -> dict[str, Any]:
+    """接收商家上传的成品拍照打卡图（Base64 DataURL），校验格式落盘至 data/uploads/ 并写入订单。"""
+    match = re.match(r"^data:image/(png|jpeg|jpg|webp);base64,(.+)$", payload.image_data_url.strip(), re.DOTALL)
+    if not match:
+        raise HTTPException(status_code=400, detail="仅支持 PNG / JPG / WebP 格式图片")
+    ext = "jpg" if match.group(1) in ("jpeg", "jpg") else match.group(1)
+    try:
+        raw_bytes = base64.b64decode(match.group(2), validate=True)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="图片编码解析失败") from exc
+
+    if len(raw_bytes) > 3 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="图片体积超过 3MB，请压缩后上传")
+
+    safe_id = re.sub(r"[^A-Za-z0-9_-]", "", order_id.strip().upper())
+    ts_tag = datetime.now().strftime("%Y%m%d%H%M%S")
+    filename = f"{safe_id}_{ts_tag}.{ext}"
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    (UPLOADS_DIR / filename).write_bytes(raw_bytes)
+
+    photo_url = f"/uploads/{filename}"
+    try:
+        return attach_order_photo(order_id=order_id, photo_url=photo_url, note=payload.note)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.get("/api/inventory")
 def api_inventory(
     target_date: str | None = Query(default=None),
@@ -270,7 +312,9 @@ def api_reset_demo() -> dict[str, Any]:
     return seed_demo_data(reset=True)
 
 
-# 静态前端挂载
+# 静态前端与成品打卡图挂载
+UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
 if FRONTEND_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
 

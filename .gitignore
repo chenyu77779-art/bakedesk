@@ -6,11 +6,12 @@ __pycache__/
 *$py.class
 .pytest_cache/
 
-# 本地 SQLite 数据库与临时日志（由脚本初始化，避免大体积二进制污染仓库）
+# 本地 SQLite 数据库、上传成品图与临时日志（由脚本初始化，避免大体积二进制污染仓库）
 data/*.db
 data/*.db-wal
 data/*.db-shm
 data/*.db-journal
+data/uploads/
 *.log
 
 # 媒体与临时截图文件

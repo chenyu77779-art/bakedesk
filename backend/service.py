@@ -679,6 +679,39 @@ def update_order_status(
     return result
 
 
+def attach_order_photo(
+    order_id: str,
+    photo_url: str,
+    note: str = "蛋糕已新鲜出炉，店主已上传成品拍照打卡，点击可放大欣赏",
+    operator: str = "店主实拍",
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """为指定订单绑定最终成品拍照打卡图，并在进度时间轴追加打卡记录。"""
+    photo_url = photo_url.strip()
+    if not photo_url:
+        raise ValueError("成品照片路径不能为空")
+
+    init_db(db_path)
+    ts = now_str()
+    with db_session(db_path) as conn:
+        row = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id.strip().upper(),)).fetchone()
+        if not row:
+            raise KeyError(f"未找到订单：{order_id}")
+        oid = row["id"]
+        conn.execute(
+            "UPDATE orders SET finished_photo_url = ?, updated_at = ? WHERE id = ?",
+            (photo_url, ts, oid),
+        )
+        conn.execute(
+            """
+            INSERT INTO order_events (order_id, status, title, detail, operator, created_at)
+            VALUES (?, ?, '📸 成品出炉打卡', ?, ?, ?)
+            """,
+            (oid, row["status"], note.strip() or "已上传新鲜出炉成品照", operator, ts),
+        )
+    return get_order_detail(order_id, db_path=db_path)
+
+
 def restock_ingredient(
     ingredient_code: str,
     add_qty: float,

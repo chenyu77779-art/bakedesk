@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>焙单助手 BakeDesk · 校园私房定制蛋糕点单与排单台账</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎂</text></svg>" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
@@ -13,8 +14,8 @@
       <div class="brand">
         <span class="brand-logo" aria-hidden="true">🎂</span>
         <div>
-          <h1 class="brand-title">焙单助手 <span class="brand-en">BakeDesk</span></h1>
-          <p class="brand-sub">校园私房定制 · 点单防爆单 · 原料缺口预警</p>
+          <h1 class="brand-title">焙单助手 <span class="brand-en">BakeDesk Atelier</span></h1>
+          <p class="brand-sub">法式手作私房定制 · DIY仪式感点单 · 智能缺料预警</p>
         </div>
       </div>
 
@@ -68,6 +69,7 @@
                 <div class="diy-live-spec" id="diyLiveSpec">6寸毛坯戚风胚 · 请选择夹心塞入</div>
               </div>
               <div class="diy-stage-btns">
+                <button type="button" id="btnReplayCraft" class="peek-btn gold-btn" title="一键重播从毛坯到成品的制作大片，超适合录屏分享">✨ 重播制作</button>
                 <button type="button" id="btnPeekFilling" class="peek-btn">👀 掀开看夹心</button>
               </div>
             </div>
@@ -75,33 +77,56 @@
             <!-- 忌口安心贴纸 / 过敏冲突浮条 -->
             <div id="diyAllergyRibbon" class="diy-allergy-ribbon hidden"></div>
 
-            <!-- 纯 SVG 可动画 DIY 蛋糕舞台 -->
+            <!-- 纯 SVG 可动画 DIY 蛋糕舞台（含法式高脚陶瓷座与灵气星光粒子层） -->
             <div class="cake-viewport" id="cakeViewport">
-              <div class="cake-action-caption" id="cakeActionCaption">点击下方夹心与配饰，亲手装点你的专属蛋糕 ✨</div>
-              <svg id="diyCakeSvg" class="cake-svg size-6" viewBox="0 0 320 250" xmlns="http://www.w3.org/2000/svg" aria-label="DIY定制蛋糕实时预览">
+              <div id="sparkleLayer" class="sparkle-layer" aria-hidden="true"></div>
+              <div class="atelier-watermark" aria-hidden="true">PATISSERIE ATELIER · HANDCRAFTED</div>
+              <div class="cake-action-caption" id="cakeActionCaption">当前是松软毛坯戚风胚，点选下方夹心亲手装点吧 ✨</div>
+              <svg id="diyCakeSvg" class="cake-svg size-6" viewBox="0 0 320 264" xmlns="http://www.w3.org/2000/svg" aria-label="DIY定制蛋糕实时预览">
                 <defs>
-                  <radialGradient id="plateGrad" cx="50%" cy="40%" r="55%">
-                    <stop offset="0%" stop-color="#FFFFFF" />
-                    <stop offset="75%" stop-color="#F6EDE4" />
-                    <stop offset="100%" stop-color="#E8D8C8" />
+                  <radialGradient id="stageGlow" cx="50%" cy="46%" r="52%">
+                    <stop offset="0%" stop-color="#FFF5E6" stop-opacity="0.95" />
+                    <stop offset="65%" stop-color="#FDEEE0" stop-opacity="0.45" />
+                    <stop offset="100%" stop-color="#FFF4EA" stop-opacity="0" />
                   </radialGradient>
+                  <radialGradient id="plateGrad" cx="50%" cy="38%" r="58%">
+                    <stop offset="0%" stop-color="#FFFFFF" />
+                    <stop offset="72%" stop-color="#F8F0E7" />
+                    <stop offset="100%" stop-color="#E7D4C0" />
+                  </radialGradient>
+                  <linearGradient id="standGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#E8D7C5" />
+                    <stop offset="45%" stop-color="#FFFDFB" />
+                    <stop offset="100%" stop-color="#DEC6AE" />
+                  </linearGradient>
                   <linearGradient id="spongeGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                    <stop offset="0%" stop-color="#F6D59B" />
-                    <stop offset="100%" stop-color="#E7B76E" />
+                    <stop offset="0%" stop-color="#F8DA9F" />
+                    <stop offset="100%" stop-color="#E5B367" />
                   </linearGradient>
                   <linearGradient id="creamGrad" x1="0%" y1="0%" x2="0%" y2="100%">
                     <stop offset="0%" stop-color="#FFFDF9" />
                     <stop offset="100%" stop-color="#F9EFE4" />
                   </linearGradient>
+                  <linearGradient id="sheenGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0" />
+                    <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.72" />
+                    <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+                  </linearGradient>
                   <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
-                    <feDropShadow dx="0" dy="5" stdDeviation="5" flood-color="#7A4B2A" flood-opacity="0.14" />
+                    <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#7A4B2A" flood-opacity="0.16" />
                   </filter>
                 </defs>
 
-                <!-- 柔光底影与奶油瓷盘 -->
-                <ellipse cx="160" cy="218" rx="112" ry="18" fill="#E9D8C7" opacity="0.55" />
-                <ellipse cx="160" cy="212" rx="106" ry="17" fill="url(#plateGrad)" stroke="#E3CEB9" stroke-width="2" />
-                <ellipse cx="160" cy="211" rx="84" ry="11" fill="none" stroke="#EFE2D4" stroke-width="1.2" />
+                <!-- 法式橱窗柔和暖光 -->
+                <ellipse cx="160" cy="142" rx="142" ry="104" fill="url(#stageGlow)" />
+
+                <!-- 法式高脚陶瓷雕花蛋糕台 -->
+                <ellipse cx="160" cy="250" rx="64" ry="9" fill="#DEC9B5" opacity="0.52" />
+                <path d="M 122 246 Q 160 256 198 246 L 188 236 Q 160 242 132 236 Z" fill="url(#standGrad)" stroke="#DAC2AA" stroke-width="1.2" />
+                <path d="M 146 218 L 143 239 Q 160 244 177 239 L 174 218 Z" fill="url(#standGrad)" stroke="#DAC2AA" stroke-width="1.2" />
+                <ellipse cx="160" cy="215" rx="112" ry="18" fill="#E6D2BE" opacity="0.45" />
+                <ellipse cx="160" cy="210" rx="108" ry="17" fill="url(#plateGrad)" stroke="#DFC5AB" stroke-width="2" />
+                <ellipse cx="160" cy="209" rx="92" ry="12" fill="none" stroke="#E8D2BC" stroke-width="1" stroke-dasharray="3 3" />
 
                 <!-- 整个蛋糕缩放组 -->
                 <g id="cakeScaleGroup" class="cake-scale-group">
@@ -476,6 +501,39 @@
         <button type="button" id="btnCancelRestock" class="ghost-btn">取消</button>
         <button type="button" id="btnConfirmRestock" class="primary-cta">确认入库</button>
       </div>
+    </div>
+  </div>
+
+  <!-- 商家上传成品拍照打卡弹窗 -->
+  <div id="photoUploadModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card left-align">
+      <h3 id="photoModalTitle">📸 上传最终成品拍照打卡</h3>
+      <p id="photoModalSub" class="muted-text">上传后顾客进度页将立刻呈现法式拍立得《出炉实拍》卡片，满满仪式感！</p>
+      <div class="photo-preview-frame" id="photoPreviewFrame">
+        <span class="muted-text">尚未选择照片，可上传相册实拍或一键生成本单拍立得演示图</span>
+      </div>
+      <input id="inputPhotoFile" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+      <div class="photo-pick-row">
+        <button type="button" id="btnPickLocalPhoto" class="secondary-cta">🖼️ 从本地选择实拍图</button>
+        <button type="button" id="btnGenDemoPhoto" class="ghost-btn">✨ 一键生成本单成品图</button>
+      </div>
+      <div class="sub-field-group">
+        <label class="field-label" for="inputPhotoNote">出炉寄语（展示在拍立得与进度条）</label>
+        <input id="inputPhotoNote" type="text" class="text-input" value="新鲜出炉定型完成，请查收今日份甜蜜！" maxlength="80" />
+      </div>
+      <div class="modal-actions row">
+        <button type="button" id="btnCancelPhoto" class="ghost-btn">取消</button>
+        <button type="button" id="btnConfirmPhoto" class="primary-cta" disabled>确认上传打卡</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 顾客成品照放大灯箱 -->
+  <div id="photoLightbox" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="lightbox-card">
+      <img id="lightboxImg" src="" alt="蛋糕最终成品实拍" />
+      <div id="lightboxCaption" class="lightbox-caption"></div>
+      <button type="button" id="btnCloseLightbox" class="ghost-btn" style="margin-top:10px;">关闭预览</button>
     </div>
   </div>
 

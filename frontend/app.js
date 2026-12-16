@@ -30,9 +30,93 @@ const state = {
   merchDateFilter: "upcoming",
   lastCreatedOrderId: "",
   restockTarget: null,
+  photoUploadOrder: null,
+  photoDraftDataUrl: "",
 };
 
 let lidAnimTimer = null;
+let replayTimers = [];
+
+// 灵气星光与糖粉微粒子绽放特效（选夹心/调奶油色/落配饰/重播大片时触发）
+function spawnCakeSparkles(count = 10, palette = ["✦", "✧", "✨", "·"]) {
+  const layer = $("sparkleLayer");
+  if (!layer) return;
+  const colors = ["#d89b48", "#e57a65", "#f3c969", "#c95736", "#d68ba0"];
+  for (let i = 0; i < count; i++) {
+    const el = document.createElement("span");
+    el.className = "sparkle-particle";
+    el.textContent = palette[i % palette.length];
+    el.style.left = `${22 + Math.random() * 56}%`;
+    el.style.top = `${26 + Math.random() * 44}%`;
+    el.style.color = colors[i % colors.length];
+    el.style.animationDelay = `${Math.round(Math.random() * 180)}ms`;
+    el.style.setProperty("--dx-mid", `${Math.round((Math.random() - 0.5) * 32)}px`);
+    el.style.setProperty("--dx-end", `${Math.round((Math.random() - 0.5) * 62)}px`);
+    layer.appendChild(el);
+    setTimeout(() => el.remove(), 1150);
+  }
+}
+
+function triggerFrostingSwirl() {
+  const svg = $("diyCakeSvg");
+  svg.classList.remove("frosting-swirl");
+  void svg.offsetWidth;
+  svg.classList.add("frosting-swirl");
+  spawnCakeSparkles(8, ["✦", "✧", "✨"]);
+}
+
+function replayCeremonyCraft() {
+  replayTimers.forEach((t) => clearTimeout(t));
+  replayTimers = [];
+
+  if (!state.form.flavor_code) {
+    // 若还是纯毛坯，友好帮用户先试演一次 TOP1 爆款「红颜草莓麻薯」
+    const defaultFl = state.catalog?.flavors?.[0];
+    if (defaultFl) {
+      state.form.flavor_code = defaultFl.code;
+      renderCatalogOptions();
+      refreshQuoteAndGuard();
+    }
+  }
+  const flObj = state.catalog?.flavors?.find((f) => f.code === state.form.flavor_code);
+  const savedAddons = [...state.form.addons];
+
+  // Step 0: 先回到纯毛坯戚风状态
+  state.form.hasCoated = false;
+  $("cakeFillingLayer").innerHTML = "";
+  ["addonFruitLayer", "addonMacaronLayer", "addonCrownLayer", "addonCandleLayer", "addonRibbonLayer"].forEach(
+    (id) => ($(id).innerHTML = "")
+  );
+  updateFrostingVisuals();
+  $("cakeActionCaption").textContent = "🎬 仪式感重播：松软毛坯戚风胚就位...";
+
+  // Step 1: 掀盖塞夹心 + 灵气星光
+  replayTimers.push(
+    setTimeout(() => {
+      playStuffFillingAnimation(state.form.flavor_code, flObj?.name || "定制夹心");
+    }, 360)
+  );
+
+  // Step 2: 奶油抹面微光扫色
+  replayTimers.push(
+    setTimeout(() => {
+      triggerFrostingSwirl();
+      const cObj = state.catalog?.frosting_colors?.find((c) => c.code === state.form.frosting_color);
+      $("cakeActionCaption").textContent = `🎨 温柔抹上「${cObj?.name || "动物淡奶油"}」外衣...`;
+    }, 1360)
+  );
+
+  // Step 3: 配饰逐一飘落 + 终场仪式星光
+  replayTimers.push(
+    setTimeout(() => {
+      state.form.addons = savedAddons;
+      renderCakeAddonsSvg();
+      spawnCakeSparkles(14, ["✨", "✦", "✧", "★"]);
+      updateCakePlaqueAndHeader();
+      $("cakeActionCaption").textContent = "✨ 专属定制蛋糕出炉！录屏分享给好友超有仪式感";
+    }, 1880)
+  );
+}
 
 // ---------------- 工具函数 ----------------
 function $(id) {
@@ -207,9 +291,10 @@ function playStuffFillingAnimation(flavorCode, flavorName) {
   svg.classList.add("lid-open");
   caption.textContent = `🥣 掀开毛坯胚，正在塞入「${flavorName}」夹心...`;
 
-  // 第 2 步：夹心从空中“噗通”掉入毛坯夹层
+  // 第 2 步：夹心从空中“噗通”掉入毛坯夹层 + 绽放灵气星光
   setTimeout(() => {
     fillingLayer.innerHTML = getFlavorFillingSvg(flavorCode);
+    spawnCakeSparkles(10, ["✦", "✧", "✨"]);
   }, 190);
 
   // 第 3 步：上层盖回轻压回弹 + 披上所选奶油外衣
@@ -218,7 +303,8 @@ function playStuffFillingAnimation(flavorCode, flavorName) {
     svg.classList.add("lid-bounce");
     state.form.hasCoated = true;
     updateFrostingVisuals();
-    caption.textContent = `✨ 「${flavorName}」已塞满夹层！点右上角可随时掀开欣赏`;
+    spawnCakeSparkles(7, ["✧", "✨"]);
+    caption.textContent = `✨ 「${flavorName}」已塞满夹层！点右上角可重播制作或掀开欣赏`;
   }, 820);
 }
 
@@ -494,6 +580,7 @@ function renderCatalogOptions() {
       state.form.frosting_color = btn.dataset.frosting;
       state.form.hasCoated = true;
       updateFrostingVisuals();
+      triggerFrostingSwirl();
       updateCakePlaqueAndHeader();
       renderCatalogOptions();
       const cObj = cat.frosting_colors.find((c) => c.code === state.form.frosting_color);
@@ -524,6 +611,7 @@ function renderCatalogOptions() {
         state.form.addons.push(code);
         state.form.hasCoated = true;
         updateFrostingVisuals();
+        spawnCakeSparkles(9, ["✨", "✦", "✧"]);
       }
       renderCatalogOptions();
       renderCakeAddonsSvg();
@@ -754,6 +842,18 @@ async function searchOrderProgress(queryText) {
           })
           .join("");
 
+        const polaroidHtml = o.finished_photo_url
+          ? `
+            <div class="polaroid-wrap">
+              <div class="polaroid-card" data-open-lightbox="${escapeHtml(o.finished_photo_url)}" data-caption="${escapeHtml(o.card_text || `${o.size_inch}寸 ${o.flavor_name}`)} · ${escapeHtml(o.delivery_date)}">
+                <div class="polaroid-tape"></div>
+                <img class="polaroid-img" src="${escapeHtml(o.finished_photo_url)}" alt="新鲜出炉成品实拍" />
+                <div class="polaroid-caption">📸 出炉实拍 · ${escapeHtml(o.card_text || o.flavor_name)}</div>
+                <div class="polaroid-sub">BakeDesk Atelier · 点击查看大图</div>
+              </div>
+            </div>`
+          : "";
+
         return `
           <div class="track-card">
             <div class="track-header">
@@ -774,11 +874,18 @@ async function searchOrderProgress(queryText) {
             </div>
             ${o.card_text ? `<div class="card-text-box" style="margin-top:10px;">✍️ 贺卡写字：「${escapeHtml(o.card_text)}」</div>` : ""}
             ${o.allergies ? `<div class="allergy-banner" style="margin-top:8px;">🚨 忌口备注（已通知后厨）：${escapeHtml(o.allergies)}</div>` : ""}
+            ${polaroidHtml}
             ${stepperHtml}
             <div class="timeline-list">${timelineHtml}</div>
           </div>`;
       })
       .join("");
+
+    container.querySelectorAll("[data-open-lightbox]").forEach((card) => {
+      card.addEventListener("click", () => {
+        openLightbox(card.dataset.openLightbox, card.dataset.caption);
+      });
+    });
   } catch (err) {
     container.innerHTML = `<div class="empty-state">查询失败：${escapeHtml(err.message)}</div>`;
   }
@@ -892,10 +999,23 @@ async function loadMerchantOrders() {
 
             ${o.card_text ? `<div class="card-text-box">✍️ 写字：「${escapeHtml(o.card_text)}」</div>` : ""}
             ${o.allergies ? `<div class="allergy-banner">🚨 高危忌口：${escapeHtml(o.allergies)}</div>` : ""}
+            ${
+              o.finished_photo_url
+                ? `<div class="merchant-photo-strip">
+                     <img src="${escapeHtml(o.finished_photo_url)}" alt="成品图" data-open-lightbox="${escapeHtml(o.finished_photo_url)}" data-caption="${escapeHtml(o.id)} 成品出炉打卡" />
+                     <span>📸 已上传成品拍照打卡（顾客进度页可见）</span>
+                   </div>`
+                : ""
+            }
 
             <div class="order-card-foot">
               <div class="order-price-info">¥${o.total_price} <span class="muted-text">(定金¥${o.deposit_paid})</span></div>
               <div class="order-actions">
+                ${
+                  o.status !== "cancelled"
+                    ? `<button type="button" class="photo-mini-btn" data-upload-photo-id="${o.id}">${o.finished_photo_url ? "📷 换成品照" : "📸 传成品照"}</button>`
+                    : ""
+                }
                 ${
                   nextAction
                     ? `<button type="button" class="advance-btn" data-advance-id="${o.id}" data-next-status="${nextAction.next}">${nextAction.label}</button>`
@@ -932,6 +1052,20 @@ async function loadMerchantOrders() {
           showToast(err.message, "error");
           btn.disabled = false;
         }
+      });
+    });
+
+    listEl.querySelectorAll("[data-upload-photo-id]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const oid = btn.dataset.uploadPhotoId;
+        const found = orders.find((x) => x.id === oid);
+        if (found) openPhotoUploadModal(found);
+      });
+    });
+
+    listEl.querySelectorAll("[data-open-lightbox]").forEach((img) => {
+      img.addEventListener("click", () => {
+        openLightbox(img.dataset.openLightbox, img.dataset.caption);
       });
     });
 
@@ -1221,6 +1355,178 @@ async function syncAllData(silent = false) {
   }
 }
 
+// ---------------- 商家成品拍照打卡（上传实拍 / 自动生成精致拍立得图）与灯箱 ----------------
+function openLightbox(src, caption) {
+  $("lightboxImg").src = src;
+  $("lightboxCaption").textContent = caption || "新鲜出炉成品实拍";
+  $("photoLightbox").classList.remove("hidden");
+}
+
+function openPhotoUploadModal(order) {
+  state.photoUploadOrder = order;
+  state.photoDraftDataUrl = "";
+  $("photoModalTitle").textContent = `📸 成品拍照打卡 · ${order.id}`;
+  $("photoModalSub").textContent = `${order.customer_name} 的 ${order.size_inch}寸 ${order.flavor_name}（${order.frosting_color_name}）`;
+  $("photoPreviewFrame").innerHTML = order.finished_photo_url
+    ? `<img src="${escapeHtml(order.finished_photo_url)}" alt="当前已上传成品图" />`
+    : `<span class="muted-text">尚未选择照片，可上传相册实拍或一键生成本单拍立得演示图</span>`;
+  $("btnConfirmPhoto").disabled = true;
+  $("inputPhotoFile").value = "";
+  $("photoUploadModal").classList.remove("hidden");
+}
+
+function compressImageFileToDataUrl(file, maxEdge = 900, quality = 0.84) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > maxEdge || height > maxEdge) {
+          const ratio = Math.min(maxEdge / width, maxEdge / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.onerror = () => reject(new Error("图片读取失败"));
+      img.src = reader.result;
+    };
+    reader.onerror = () => reject(new Error("文件读取失败"));
+    reader.readAsDataURL(file);
+  });
+}
+
+function generateAtelierDemoPhoto(order) {
+  // 根据订单真实的奶油色系、口味、尺寸与写字，在 Canvas 绘制一张法式暖光私房成品打卡图（用于无真图时快速体验）
+  const canvas = document.createElement("canvas");
+  canvas.width = 720;
+  canvas.height = 540;
+  const ctx = canvas.getContext("2d");
+
+  // 柔和法式桌布与暖阳斜光背景
+  const bg = ctx.createRadialGradient(360, 220, 40, 360, 270, 440);
+  bg.addColorStop(0, "#FFFDF9");
+  bg.addColorStop(0.65, "#F9EFE4");
+  bg.addColorStop(1, "#ECD8C4");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 720, 540);
+
+  // 优雅法式细框
+  ctx.strokeStyle = "rgba(189, 148, 106, 0.35)";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(20, 20, 680, 500);
+
+  // 顶部英文小资花体铭文
+  ctx.fillStyle = "#A9784B";
+  ctx.font = "italic 600 18px Georgia, serif";
+  ctx.textAlign = "center";
+  ctx.fillText("BAKEDESK ATELIER · FRESHLY HANDCRAFTED", 360, 62);
+
+  // 高脚瓷盘底影与盘面
+  ctx.fillStyle = "rgba(122, 75, 42, 0.14)";
+  ctx.beginPath();
+  ctx.ellipse(360, 415, 195, 34, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "#FFFFFF";
+  ctx.strokeStyle = "#E1C8B0";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(360, 402, 188, 32, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // 蛋糕主体（应用本单真实奶油外衣色）
+  const sideColor = order.frosting_hex || "#F8EFE4";
+  ctx.fillStyle = sideColor;
+  ctx.strokeStyle = "#DCC2AB";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(222, 232);
+  ctx.lineTo(222, 378);
+  ctx.quadraticCurveTo(360, 416, 498, 378);
+  ctx.lineTo(498, 232);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // 顶部奶油椭圆与挤花珍珠边
+  ctx.fillStyle = "#FFFDF9";
+  ctx.beginPath();
+  ctx.ellipse(360, 232, 138, 28, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  for (let i = 0; i < 11; i++) {
+    const angle = (Math.PI * i) / 10;
+    const px = 360 - Math.cos(angle) * 124;
+    const py = 232 - Math.sin(angle) * 20;
+    ctx.beginPath();
+    ctx.arc(px, py, 10, 0, Math.PI * 2);
+    ctx.fillStyle = "#FFF9F2";
+    ctx.fill();
+    ctx.strokeStyle = "#E8D5C3";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  // 顶部点缀红颜草莓与金色小皇冠质感
+  const berries = [
+    [300, 222, "#E63946"],
+    [340, 214, "#D62828"],
+    [382, 216, "#E63946"],
+    [420, 224, "#EF476F"],
+  ];
+  berries.forEach(([bx, by, col]) => {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(bx, by, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#2A9D8F";
+    ctx.beginPath();
+    ctx.arc(bx, by - 13, 5, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // 丝绒酒红蝴蝶结腰带
+  ctx.strokeStyle = "#9B2226";
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(222, 344);
+  ctx.quadraticCurveTo(360, 376, 498, 344);
+  ctx.stroke();
+
+  // 巧克力手写牌
+  const plaqueText = order.card_text || `${order.customer_name} 定制快乐`;
+  ctx.fillStyle = "#5A3320";
+  ctx.strokeStyle = "#F4D39E";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.roundRect(245, 290, 230, 44, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#FFF4DE";
+  ctx.font = "bold 20px 'Microsoft YaHei', sans-serif";
+  ctx.fillText(plaqueText.slice(0, 14), 360, 319);
+
+  // 底部出炉落款
+  ctx.fillStyle = "#5A3B28";
+  ctx.font = "bold 21px 'Songti SC', 'Microsoft YaHei', serif";
+  ctx.fillText(`${order.size_inch}寸 ${order.flavor_name} · ${order.frosting_color_name}`, 360, 468);
+  ctx.fillStyle = "#9B7B62";
+  ctx.font = "15px Georgia, sans-serif";
+  ctx.fillText(`Order ${order.id}  |  ${order.delivery_date} Freshly Baked`, 360, 496);
+
+  return canvas.toDataURL("image/jpeg", 0.88);
+}
+
 // ---------------- 初始化与事件绑定 ----------------
 async function bootstrap() {
   // 顶部双视角切换
@@ -1231,6 +1537,62 @@ async function bootstrap() {
   // 顾客端 Tab
   $("tabCustOrder").addEventListener("click", () => switchCustTab("order"));
   $("tabCustTrack").addEventListener("click", () => switchCustTab("track"));
+
+  // 一键重播仪式感制作大片
+  $("btnReplayCraft").addEventListener("click", replayCeremonyCraft);
+
+  // 商家成品拍照打卡弹窗事件
+  $("btnPickLocalPhoto").addEventListener("click", () => $("inputPhotoFile").click());
+  $("inputPhotoFile").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      state.photoDraftDataUrl = dataUrl;
+      $("photoPreviewFrame").innerHTML = `<img src="${dataUrl}" alt="待上传成品预览" />`;
+      $("btnConfirmPhoto").disabled = false;
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+  $("btnGenDemoPhoto").addEventListener("click", () => {
+    if (!state.photoUploadOrder) return;
+    const dataUrl = generateAtelierDemoPhoto(state.photoUploadOrder);
+    state.photoDraftDataUrl = dataUrl;
+    $("photoPreviewFrame").innerHTML = `<img src="${dataUrl}" alt="拍立得成品演示图" />`;
+    $("btnConfirmPhoto").disabled = false;
+    showToast("已按本单奶油色系与贺卡字生成法式成品打卡图 ✨", "success");
+  });
+  $("btnCancelPhoto").addEventListener("click", () => $("photoUploadModal").classList.add("hidden"));
+  $("btnConfirmPhoto").addEventListener("click", async () => {
+    if (!state.photoUploadOrder || !state.photoDraftDataUrl) return;
+    const btn = $("btnConfirmPhoto");
+    btn.disabled = true;
+    btn.textContent = "上传中...";
+    try {
+      await apiFetch(`/api/orders/${state.photoUploadOrder.id}/photo`, {
+        method: "POST",
+        body: JSON.stringify({
+          image_data_url: state.photoDraftDataUrl,
+          note: $("inputPhotoNote").value.trim() || "新鲜出炉成品拍照打卡！",
+        }),
+      });
+      $("photoUploadModal").classList.add("hidden");
+      showToast(`📸 订单 ${state.photoUploadOrder.id} 成品照打卡成功，顾客进度页已同步！`, "success");
+      await syncAllData(true);
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "确认上传打卡";
+    }
+  });
+
+  // 成品灯箱关闭
+  $("btnCloseLightbox").addEventListener("click", () => $("photoLightbox").classList.add("hidden"));
+  $("photoLightbox").addEventListener("click", (e) => {
+    if (e.target === $("photoLightbox")) $("photoLightbox").classList.add("hidden");
+  });
 
   // DIY 掀开看夹心按钮
   $("btnPeekFilling").addEventListener("click", () => {
@@ -1253,14 +1615,68 @@ async function bootstrap() {
     });
   });
 
+  function syncAllergyChipStyles() {
+    const curVal = $("inputAllergies").value.trim();
+    document.querySelectorAll("[data-add-allergy]").forEach((chip) => {
+      chip.classList.toggle("active-chip", curVal.includes(chip.dataset.addAllergy));
+    });
+  }
+
+  function resetCustomerFormToBlank() {
+    clearTimeout(lidAnimTimer);
+    replayTimers.forEach((t) => clearTimeout(t));
+    replayTimers = [];
+    state.form = {
+      delivery_date: "",
+      delivery_slot: "下午 14:00-17:00",
+      delivery_type: "pickup",
+      size_inch: 6,
+      flavor_code: "",
+      frosting_color: "ivory",
+      addons: [],
+      card_text: "",
+      allergies: "",
+      hasCoated: false,
+    };
+    state.isPeeking = false;
+    state.lastCreatedOrderId = "";
+    $("diyCakeSvg").classList.remove("lid-open", "lid-bounce");
+    $("cakeFillingLayer").innerHTML = "";
+    ["addonFruitLayer", "addonMacaronLayer", "addonCrownLayer", "addonCandleLayer", "addonRibbonLayer"].forEach(
+      (id) => ($(id).innerHTML = "")
+    );
+    $("inputAddress").value = "";
+    $("addressFieldWrap").classList.add("hidden");
+    $("inputCardText").value = "";
+    $("inputAllergies").value = "";
+    $("inputCustomerName").value = "";
+    $("inputPhoneTail").value = "";
+    $("inputNotes").value = "";
+    $("btnPeekFilling").classList.remove("peeking");
+    $("btnPeekFilling").textContent = "👀 掀开看夹心";
+    $("cakeActionCaption").textContent = "当前是松软毛坯戚风胚，点选下方夹心亲手装点吧 ✨";
+    syncAllergyChipStyles();
+    updateFrostingVisuals();
+    updateCakePlaqueAndHeader();
+    renderCatalogOptions();
+  }
+
   document.querySelectorAll("[data-add-allergy]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const tag = btn.dataset.addAllergy;
-      const cur = $("inputAllergies").value.trim();
-      if (!cur.includes(tag)) {
-        $("inputAllergies").value = cur ? `${cur}，${tag}` : tag;
+      const parts = $("inputAllergies")
+        .value.split(/[，,、]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const idx = parts.indexOf(tag);
+      if (idx >= 0) {
+        parts.splice(idx, 1);
+      } else {
+        parts.push(tag);
       }
+      $("inputAllergies").value = parts.join("，");
       state.form.allergies = $("inputAllergies").value;
+      syncAllergyChipStyles();
       refreshQuoteAndGuard();
     });
   });
@@ -1272,6 +1688,7 @@ async function bootstrap() {
 
   $("inputAllergies").addEventListener("input", (e) => {
     state.form.allergies = e.target.value;
+    syncAllergyChipStyles();
     refreshQuoteAndGuard();
   });
 
@@ -1374,7 +1791,8 @@ async function bootstrap() {
     if (!confirm("确认重置为初始 30 天脱敏模拟数据吗？（方便录屏演示前还原）")) return;
     try {
       await apiFetch("/api/demo/reset", { method: "POST" });
-      showToast("已恢复初始 30 天脱敏演示数据！", "success");
+      resetCustomerFormToBlank();
+      showToast("已恢复初始 30 天脱敏演示数据与毛坯定制台！", "success");
       await syncAllData(true);
     } catch (err) {
       showToast(err.message, "error");

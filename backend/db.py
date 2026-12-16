@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS orders (
     deposit_paid REAL NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'accepted',
     stock_deducted INTEGER NOT NULL DEFAULT 0,
+    finished_photo_url TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -123,10 +124,12 @@ def init_db(db_path: Path | str | None = None) -> Path:
     target = Path(db_path) if db_path else DEFAULT_DB_PATH
     with db_session(target) as conn:
         conn.executescript(SCHEMA_SQL)
-        # 兼容旧库平滑补齐 frosting_color 字段
+        # 兼容旧库平滑补齐新增字段
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(orders)").fetchall()}
         if "frosting_color" not in cols:
             conn.execute("ALTER TABLE orders ADD COLUMN frosting_color TEXT NOT NULL DEFAULT 'ivory'")
+        if "finished_photo_url" not in cols:
+            conn.execute("ALTER TABLE orders ADD COLUMN finished_photo_url TEXT NOT NULL DEFAULT ''")
         ts = now_str()
         for item in INGREDIENT_CATALOG:
             conn.execute(
