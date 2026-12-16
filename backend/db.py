@@ -1,0 +1,142 @@
+"""SQLite 数据库连接与表结构管理。
+
+启用 WAL 模式与 busy_timeout，保证本地 Web 看板与 stdio MCP 服务并发访问安全不锁库。
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+from typing import Iterator
+
+from .config import DEFAULT_DB_PATH, INGREDIENT_CATALOG
+
+
+def now_str() -> str:
+    """返回本地时间标准字符串（YYYY-MM-DD HH:MM:SS）。"""
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def get_connection(db_path: Path | str | None = None) -> sqlite3.Connection:
+    """获取配置好 Row 工厂与并发参数的 SQLite 连接。"""
+    target = Path(db_path) if db_path else DEFAULT_DB_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(target), timeout=10.0)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA synchronous=NORMAL;")
+    conn.execute("PRAGMA foreign_keys=ON;")
+    conn.execute("PRAGMA busy_timeout=5000;")
+    return conn
+
+
+@contextmanager
+def db_session(db_path: Path | str | None = None) -> Iterator[sqlite3.Connection]:
+    """带自动提交/回滚的数据库上下文管理器。"""
+    conn = get_connection(db_path)
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS ingredients (
+    code TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL,
+    stock_qty REAL NOT NULL DEFAULT 0,
+    safety_threshold REAL NOT NULL DEFAULT 0,
+    unit_cost REAL NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS daily_capacity (
+    date TEXT PRIMARY KEY,
+    max_points REAL NOT NULL,
+    note TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+    id TEXT PRIMARY KEY,
+    customer_name TEXT NOT NULL,
+    customer_phone_tail TEXT NOT NULL DEFAULT '0000',
+    source TEXT NOT NULL DEFAULT 'web_customer',
+    delivery_date TEXT NOT NULL,
+    delivery_slot TEXT NOT NULL,
+    delivery_type TEXT NOT NULL,
+    delivery_address TEXT NOT NULL DEFAULT '',
+    size_inch INTEGER NOT NULL,
+    flavor_code TEXT NOT NULL,
+    flavor_name TEXT NOT NULL,
+    addons_json TEXT NOT NULL DEFAULT '[]',
+    card_text TEXT NOT NULL DEFAULT '',
+    allergies TEXT NOT NULL DEFAULT '',
+    has_allergy_alert INTEGER NOT NULL DEFAULT 0,
+    capacity_cost REAL NOT NULL,
+    total_price REAL NOT NULL,
+    deposit_paid REAL NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'accepted',
+    stock_deducted INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_orders_delivery_date ON orders(delivery_date);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
+
+CREATE TABLE IF NOT EXISTS order_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    operator TEXT NOT NULL DEFAULT '系统',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_order_events_order_id ON order_events(order_id);
+
+CREATE TABLE IF NOT EXISTS inventory_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ingredient_code TEXT NOT NULL,
+    change_qty REAL NOT NULL,
+    reason TEXT NOT NULL,
+    order_id TEXT DEFAULT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (ingredient_code) REFERENCES ingredients(code) ON DELETE CASCADE
+);
+"""
+
+
+def init_db(db_path: Path | str | None = None) -> Path:
+    """初始化表结构并确保所有基础原料记录存在。"""
+    target = Path(db_path) if db_path else DEFAULT_DB_PATH
+    with db_session(target) as conn:
+        conn.executescript(SCHEMA_SQL)
+        ts = now_str()
+        for item in INGREDIENT_CATALOG:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO ingredients
+                    (code, name, unit, stock_qty, safety_threshold, unit_cost, updated_at)
+                VALUES (?, ?, ?, 0, ?, ?, ?)
+                """,
+                (
+                    item["code"],
+                    item["name"],
+                    item["unit"],
+                    item["safety_threshold"],
+                    item["unit_cost"],
+                    ts,
+                ),
+            )
+    return target
