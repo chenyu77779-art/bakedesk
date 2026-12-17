@@ -69,6 +69,16 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def disable_static_cache(request, call_next):
+    """禁用 HTML 与静态资源浏览器强缓存，确保迭代更新后普通刷新即刻生效。"""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+
 class QuoteRequest(BaseModel):
     size_inch: int = Field(..., description="蛋糕尺寸：4 / 6 / 8")
     sponge_code: str = Field(default="original", description="戚风胚编码：original/pandan/black_tea/cocoa")
