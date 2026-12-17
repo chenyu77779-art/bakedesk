@@ -60,6 +60,36 @@ def test_tiered_filling_price_by_size():
     assert q8["total_price"] == 308.0
 
 
+def test_tall_three_layer_and_cream_flavor():
+    """验证韩式加高三层 Tall Cake (+28, +0.3产能, 1.28x淡奶油) 与特调奶油口味精确算价及过敏拦截。"""
+    qt = calculate_quote(
+        size_inch=6,
+        cake_height="tall",
+        sponge_code="pandan",
+        fillings=["taro_paste", "pull_mochi", "salted_yolk_floss"],
+        cream_flavor="jasmine_longjing",
+        sweetness="light_30",
+    )
+    # 158 + 28(加高) + 10(斑斓) + 8(茉莉龙井奶油) + 0 = 204
+    assert qt["total_price"] == 204.0
+    assert qt["capacity_cost"] == 1.3
+    assert qt["bom_ingredients"]["cream"] == 358.4
+    assert qt["sweetness_name"] == "3分微糖"
+
+    # 常规双层塞 3 层夹心应报错提示切韩式加高
+    with pytest.raises(ValueError, match="最多选择 2 层"):
+        calculate_quote(size_inch=6, cake_height="standard", fillings=["strawberry", "mango", "taro_paste"])
+
+    # 选开心果基底奶油 + 坚果过敏应触发高危过敏拦截
+    q_nut = calculate_quote(
+        size_inch=6,
+        fillings=["strawberry", "taro_paste"],
+        cream_flavor="pistachio_cream_base",
+        allergies="坚果过敏",
+    )
+    assert "高危忌口/过敏冲突" in (q_nut["allergy_conflict_warning"] or "")
+
+
 def test_allergy_conflict_blocked(demo_db):
     """验证坚果过敏顾客选法芙娜榛子巧克力薄脆或开心果酱时，代码强制报错拦截。"""
     db_file, anchor = demo_db

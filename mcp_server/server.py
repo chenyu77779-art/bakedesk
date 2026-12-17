@@ -234,6 +234,35 @@ def _normalize_delivery_type(raw: str) -> str:
     return "pickup"
 
 
+def _normalize_height(raw: str, fillings_count: int = 2) -> str:
+    key = (raw or "").strip().lower()
+    if key == "tall" or "加高" in key or "三层" in key or "3层" in key or fillings_count >= 3:
+        return "tall"
+    return "standard"
+
+
+def _normalize_cream_flavor(raw: str) -> str:
+    key = (raw or "classic_milk").strip()
+    if "伯爵" in key or "红茶" in key or key == "earl_grey":
+        return "earl_grey"
+    if "茉莉" in key or "龙井" in key or key == "jasmine_longjing":
+        return "jasmine_longjing"
+    if "黑巧" in key or "可可" in key or "巧克力" in key or key == "valrhona_cocoa":
+        return "valrhona_cocoa"
+    if "开心果" in key or key == "pistachio_cream_base":
+        return "pistachio_cream_base"
+    return "classic_milk"
+
+
+def _normalize_sweetness(raw: str) -> str:
+    key = (raw or "less_50").strip()
+    if "3分" in key or "微糖" in key or "控糖" in key or key == "light_30":
+        return "light_30"
+    if "标准" in key or key == "standard":
+        return "standard"
+    return "less_50"
+
+
 def _ensure_ready_db() -> None:
     init_db()
     if not list_orders(limit=1):
@@ -267,8 +296,10 @@ mcp = _MCPServerBase(
 def tool_check_capacity_and_stock(
     delivery_date: str,
     size_inch: int = 6,
+    cake_height: str = "standard",
     sponge_code: str = "original",
     fillings: list[str] | None = None,
+    cream_flavor: str = "classic_milk",
     addons: list[str] | None = None,
     preset_code: str = "",
 ) -> str:
@@ -276,11 +307,14 @@ def tool_check_capacity_and_stock(
     try:
         sp = _normalize_sponge(sponge_code)
         fl = _normalize_fillings(fillings, preset_code or None)
+        ht = _normalize_height(cake_height, len(fl))
         res = svc_check_capacity_and_stock(
             delivery_date=delivery_date.strip(),
             size_inch=int(size_inch),
+            cake_height=ht,
             sponge_code=sp,
             fillings=fl,
+            cream_flavor=_normalize_cream_flavor(cream_flavor),
             addons=_normalize_addons(addons),
         )
         return _to_json({"ok": True, **res})
@@ -291,13 +325,16 @@ def tool_check_capacity_and_stock(
 @mcp.tool(
     name="calculate_cake_quote",
     description=(
-        "根据标准价目表精准计算总价、30%定金与耗材 BOM（支持 4 款戚风胚加价 + 16 款自由夹心按尺寸阶梯加价 + 配件 + 配送费），并逐层校验高危过敏冲突。"
+        "根据标准价目表精准计算总价、30%定金与耗材 BOM（支持常规双层/韩式加高三层 + 4款戚风胚 + 16款自由夹心按尺寸阶梯加价 + 5款奶油口味 + 配件 + 配送费），并逐层校验高危过敏冲突。"
     ),
 )
 def tool_calculate_cake_quote(
     size_inch: int = 6,
+    cake_height: str = "standard",
     sponge_code: str = "original",
     fillings: list[str] | None = None,
+    cream_flavor: str = "classic_milk",
+    sweetness: str = "less_50",
     addons: list[str] | None = None,
     delivery_type: str = "pickup",
     allergies: str = "",
@@ -307,10 +344,14 @@ def tool_calculate_cake_quote(
     try:
         sp = _normalize_sponge(sponge_code)
         fl = _normalize_fillings(fillings, preset_code or None)
+        ht = _normalize_height(cake_height, len(fl))
         res = calculate_quote(
             size_inch=int(size_inch),
+            cake_height=ht,
             sponge_code=sp,
             fillings=fl,
+            cream_flavor=_normalize_cream_flavor(cream_flavor),
+            sweetness=_normalize_sweetness(sweetness),
             addons=_normalize_addons(addons),
             delivery_type=_normalize_delivery_type(delivery_type),
             allergies=allergies or "",
@@ -339,8 +380,11 @@ def tool_manage_cake_order(
     delivery_type: str = "pickup",
     delivery_address: str = "",
     size_inch: int = 6,
+    cake_height: str = "standard",
     sponge_code: str = "original",
     fillings: list[str] | None = None,
+    cream_flavor: str = "classic_milk",
+    sweetness: str = "less_50",
     preset_code: str = "",
     frosting_color: str = "ivory",
     addons: list[str] | None = None,
@@ -358,6 +402,7 @@ def tool_manage_cake_order(
             dtype = _normalize_delivery_type(delivery_type)
             sp = _normalize_sponge(sponge_code)
             fl = _normalize_fillings(fillings, preset_code or None)
+            ht = _normalize_height(cake_height, len(fl))
             created = create_order(
                 customer_name=customer_name or "私信顾客",
                 customer_phone_tail=customer_phone_tail or "0000",
@@ -366,8 +411,11 @@ def tool_manage_cake_order(
                 delivery_type=dtype,
                 delivery_address=delivery_address or ("西门保安亭" if dtype == "campus_delivery" else ""),
                 size_inch=int(size_inch),
+                cake_height=ht,
                 sponge_code=sp,
                 fillings=fl,
+                cream_flavor=_normalize_cream_flavor(cream_flavor),
+                sweetness=_normalize_sweetness(sweetness),
                 preset_code=preset_code or None,
                 frosting_color=_normalize_frosting(frosting_color),
                 addons=_normalize_addons(addons),

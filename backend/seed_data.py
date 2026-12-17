@@ -170,7 +170,7 @@ def seed_demo_data(db_path: Path | str | None = None, reset: bool = True, anchor
             cap_cost, total_price, deposit = _calc_seed_pricing(
                 size_inch, sponge_code, fillings, addons, delivery_type
             )
-            sp, fl_list, display_name = resolve_cake_recipe(sponge_code, fillings)
+            sp, fl_list, display_name, _ = resolve_cake_recipe(sponge_code, fillings)
             has_alert = 1 if allergies.strip() else 0
             stock_deducted = 1 if status in STOCK_DEDUCTED_STATUSES else 0
 

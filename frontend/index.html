@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>焙单助手 BakeDesk · 校园私房定制蛋糕点单与排单台账</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎂</text></svg>" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261217v2" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261217v4" />
 </head>
 <body>
   <!-- 顶部导航栏：品牌 + 双视角一键切换 + 实时同步 -->
@@ -46,46 +46,54 @@
     <!-- ==================== 视角一：顾客定制端（类小程序 H5） ==================== -->
     <section id="viewCustomer" class="view-section active">
       <div class="miniapp-shell">
-        <!-- 模拟抖音/小红书主页挂载提示条 -->
+        <!-- 模拟抖音/小红书主页挂载小程序顶栏 -->
         <div class="miniapp-banner">
           <div class="miniapp-shop-meta">
             <span class="shop-tag">校园私房手作 · 每日限量现做</span>
-            <span class="shop-status"><span class="live-dot"></span> 接单中 · 透明进度追踪</span>
+            <span class="shop-status"><span class="live-dot"></span> 100% 动物奶油 · 透明进度</span>
           </div>
-          <div class="sub-tabs" role="tablist">
-            <button id="tabCustOrder" class="sub-tab active" data-cust-tab="order">✨ DIY 定制下单</button>
-            <button id="tabCustTrack" class="sub-tab" data-cust-tab="track">📦 查制作进度</button>
+          <div class="miniapp-banner-row">
+            <div class="sub-tabs" role="tablist">
+              <button id="tabCustOrder" class="sub-tab active" data-cust-tab="order">✨ DIY 定制下单</button>
+              <button id="tabCustTrack" class="sub-tab" data-cust-tab="track">📦 我的进度</button>
+            </div>
+            <!-- 手机端专用快捷唤起中央蛋糕舞台 & 动效弹窗开关 -->
+            <div class="mobile-stage-controls">
+              <button type="button" id="btnToggleAutoPopup" class="mini-pill-toggle active" title="每次选料自动在屏幕中央展示制作动画">🎬 动效:开</button>
+              <button type="button" id="btnOpenMobileStage" class="mini-cake-fab" title="随时打开屏幕中央沉浸式查看你的蛋糕">🎂 看蛋糕</button>
+            </div>
           </div>
         </div>
 
-        <!-- 顾客子页 1：DIY 互动定制下单（电脑端左台右选同屏联动，手机端顶部紧凑吸顶） -->
+        <!-- 顾客子页 1：左专栏小程序 + 屏幕中央聚光制作舞台（桌面端左固定舞台+右分区） -->
         <div id="custPanelOrder" class="cust-panel active">
           <div class="diy-workbench">
-            <!-- 左侧（电脑吸顶）/ 顶部（手机吸顶）：互动 DIY 蛋糕工坊预览台 -->
-            <aside class="diy-stage-column">
+            <!-- 互动 DIY 蛋糕舞台：桌面端左侧吸顶；手机端作为屏幕中央磨砂聚光弹层按需浮现！ -->
+            <aside class="diy-stage-column" id="diyStageColumn">
+              <div class="spotlight-backdrop" id="spotlightBackdrop"></div>
               <div class="diy-stage-card" id="diyStageCard">
                 <div class="diy-stage-header">
                   <div>
-                    <span class="diy-eyebrow">互动 DIY 蛋糕台 · 100% 动物淡奶油</span>
-                    <div class="diy-live-spec" id="diyLiveSpec">6寸毛坯戚风胚 · 请选择夹心塞入</div>
+                    <span class="diy-eyebrow" id="diyEyebrowText">互动 DIY 蛋糕台 · 100% 动物淡奶油</span>
+                    <div class="diy-live-spec" id="diyLiveSpec">6寸常规 · 日式原味戚风胚</div>
                   </div>
                   <div class="diy-stage-btns">
-                    <button type="button" id="btnReplayCraft" class="peek-btn gold-btn" title="一键重播三层胚塞双层夹心的完整仪式感大片">✨ 重播制作</button>
-                    <button type="button" id="btnPeekFilling" class="peek-btn" title="褪去奶油外衣欣赏三层胚与双层夹心切面">🔪 切面透视</button>
+                    <button type="button" id="btnReplayCraft" class="peek-btn gold-btn" title="一键重播从毛坯到成品的完整制作大片">✨ 重播</button>
+                    <button type="button" id="btnPeekFilling" class="peek-btn" title="褪去奶油外衣欣赏切面秀">🔪 切面</button>
                   </div>
                 </div>
 
                 <!-- 忌口安心贴纸 / 过敏冲突浮条 -->
                 <div id="diyAllergyRibbon" class="diy-allergy-ribbon hidden"></div>
 
-                <!-- 纯 SVG 可动画 DIY 蛋糕舞台（含法式高脚陶瓷座与灵气星光粒子层） -->
+                <!-- 纯 SVG 可动画 DIY 蛋糕舞台（支持 3胚2夹心 ↔ 4胚3夹心韩式加高动态长高！） -->
                 <div class="cake-viewport" id="cakeViewport">
                   <div id="sparkleLayer" class="sparkle-layer" aria-hidden="true"></div>
                   <div class="atelier-watermark" aria-hidden="true">PATISSERIE ATELIER · HANDCRAFTED</div>
-                  <div class="cake-action-caption" id="cakeActionCaption">当前是松软毛坯戚风胚，点选右侧夹心亲手装点吧 ✨</div>
-                  <svg id="diyCakeSvg" class="cake-svg size-6" viewBox="0 0 320 264" xmlns="http://www.w3.org/2000/svg" aria-label="DIY定制蛋糕实时预览">
+                  <div class="cake-action-caption" id="cakeActionCaption">松软现烤毛坯胚就位，选夹心亲手塞进去吧 ✨</div>
+                  <svg id="diyCakeSvg" class="cake-svg size-6" viewBox="0 0 320 296" xmlns="http://www.w3.org/2000/svg" aria-label="DIY定制蛋糕实时预览">
                     <defs>
-                      <radialGradient id="stageGlow" cx="50%" cy="46%" r="52%">
+                      <radialGradient id="stageGlow" cx="50%" cy="48%" r="52%">
                         <stop offset="0%" stop-color="#FFF5E6" stop-opacity="0.95" />
                         <stop offset="65%" stop-color="#FDEEE0" stop-opacity="0.45" />
                         <stop offset="100%" stop-color="#FFF4EA" stop-opacity="0" />
@@ -108,77 +116,81 @@
                         <stop offset="0%" stop-color="#FFFDF9" />
                         <stop offset="100%" stop-color="#F9EFE4" />
                       </linearGradient>
-                      <linearGradient id="sheenGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                        <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0" />
-                        <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.72" />
-                        <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
-                      </linearGradient>
                       <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
                         <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#7A4B2A" flood-opacity="0.16" />
                       </filter>
                     </defs>
 
-                    <!-- 法式橱窗柔和暖光 -->
-                    <ellipse cx="160" cy="142" rx="142" ry="104" fill="url(#stageGlow)" />
+                    <ellipse cx="160" cy="158" rx="142" ry="112" fill="url(#stageGlow)" />
 
                     <!-- 法式高脚陶瓷雕花蛋糕台 -->
-                    <ellipse cx="160" cy="250" rx="64" ry="9" fill="#DEC9B5" opacity="0.52" />
-                    <path d="M 122 246 Q 160 256 198 246 L 188 236 Q 160 242 132 236 Z" fill="url(#standGrad)" stroke="#DAC2AA" stroke-width="1.2" />
-                    <path d="M 146 218 L 143 239 Q 160 244 177 239 L 174 218 Z" fill="url(#standGrad)" stroke="#DAC2AA" stroke-width="1.2" />
-                    <ellipse cx="160" cy="215" rx="112" ry="18" fill="#E6D2BE" opacity="0.45" />
-                    <ellipse cx="160" cy="210" rx="108" ry="17" fill="url(#plateGrad)" stroke="#DFC5AB" stroke-width="2" />
-                    <ellipse cx="160" cy="209" rx="92" ry="12" fill="none" stroke="#E8D2BC" stroke-width="1" stroke-dasharray="3 3" />
+                    <ellipse cx="160" cy="280" rx="64" ry="9" fill="#DEC9B5" opacity="0.52" />
+                    <path d="M 122 276 Q 160 286 198 276 L 188 266 Q 160 272 132 266 Z" fill="url(#standGrad)" stroke="#DAC2AA" stroke-width="1.2" />
+                    <path d="M 146 248 L 143 269 Q 160 274 177 269 L 174 248 Z" fill="url(#standGrad)" stroke="#DAC2AA" stroke-width="1.2" />
+                    <ellipse cx="160" cy="245" rx="112" ry="18" fill="#E6D2BE" opacity="0.45" />
+                    <ellipse cx="160" cy="240" rx="108" ry="17" fill="url(#plateGrad)" stroke="#DFC5AB" stroke-width="2" />
+                    <ellipse cx="160" cy="239" rx="92" ry="12" fill="none" stroke="#E8D2BC" stroke-width="1" stroke-dasharray="3 3" />
 
-                    <!-- 整个蛋糕缩放组（真实三层戚风胚 + 两层独立自由夹心槽！） -->
+                    <!-- 蛋糕主体缩放组（支持常规 3胚2夹心 & 韩式加高 4胚3夹心动态长高！） -->
                     <g id="cakeScaleGroup" class="cake-scale-group">
-                      <!-- 第 1 层（底层）现烤戚风胚 -->
+                      <!-- 底层胚（第1胚） -->
                       <g id="cakeBottomLayer" filter="url(#softShadow)">
-                        <path class="sponge-side" d="M 86 176 L 86 202 Q 160 216 234 202 L 234 176 Z" fill="url(#spongeGrad)" stroke="#D69E4E" stroke-width="1.4" />
-                        <ellipse class="sponge-top" cx="160" cy="176" rx="74" ry="13" fill="#FBE3B6" stroke="#D69E4E" stroke-width="1.1" />
-                        <circle class="sponge-speckle" cx="114" cy="191" r="1.9" fill="#C98F3E" opacity="0.45" />
-                        <circle class="sponge-speckle" cx="144" cy="198" r="1.5" fill="#C98F3E" opacity="0.4" />
-                        <circle class="sponge-speckle" cx="196" cy="192" r="2" fill="#C98F3E" opacity="0.45" />
+                        <path class="sponge-side" d="M 86 206 L 86 232 Q 160 246 234 232 L 234 206 Z" fill="url(#spongeGrad)" stroke="#D69E4E" stroke-width="1.4" />
+                        <ellipse class="sponge-top" cx="160" cy="206" rx="74" ry="13" fill="#FBE3B6" stroke="#D69E4E" stroke-width="1.1" />
+                        <circle class="sponge-speckle" cx="114" cy="221" r="1.9" fill="#C98F3E" opacity="0.45" />
+                        <circle class="sponge-speckle" cx="144" cy="228" r="1.5" fill="#C98F3E" opacity="0.4" />
+                        <circle class="sponge-speckle" cx="196" cy="222" r="2" fill="#C98F3E" opacity="0.45" />
                       </g>
 
-                      <!-- 夹心第 1 层（下层夹心槽：底层胚与中层胚之间） -->
+                      <!-- 夹心第 1 层 -->
                       <g id="cakeFillingLayer1" class="cake-filling-layer"></g>
 
-                      <!-- 中层 + 上层组合（塞入第 1 层夹心时整体优雅抬起！） -->
+                      <!-- 第 2 胚 + 夹心 2 + (可选加高第 3 胚 & 夹心 3) + 顶层胚组合 -->
                       <g id="cakeMidAssembly" class="cake-mid-assembly">
-                        <!-- 第 2 层（中层）现烤戚风胚 -->
+                        <!-- 第 2 胚 -->
                         <g id="cakeMidLayer">
-                          <path class="sponge-side" d="M 86 144 L 86 170 Q 160 184 234 170 L 234 144 Z" fill="url(#spongeGrad)" stroke="#D69E4E" stroke-width="1.4" />
-                          <ellipse class="sponge-top" cx="160" cy="144" rx="74" ry="13" fill="#FBE3B6" stroke="#D69E4E" stroke-width="1.1" />
-                          <circle class="sponge-speckle" cx="106" cy="158" r="1.7" fill="#C98F3E" opacity="0.42" />
-                          <circle class="sponge-speckle" cx="184" cy="161" r="1.8" fill="#C98F3E" opacity="0.42" />
+                          <path class="sponge-side" d="M 86 174 L 86 200 Q 160 214 234 200 L 234 174 Z" fill="url(#spongeGrad)" stroke="#D69E4E" stroke-width="1.4" />
+                          <ellipse class="sponge-top" cx="160" cy="174" rx="74" ry="13" fill="#FBE3B6" stroke="#D69E4E" stroke-width="1.1" />
+                          <circle class="sponge-speckle" cx="106" cy="188" r="1.7" fill="#C98F3E" opacity="0.42" />
+                          <circle class="sponge-speckle" cx="184" cy="191" r="1.8" fill="#C98F3E" opacity="0.42" />
                         </g>
 
-                        <!-- 夹心第 2 层（上层夹心槽：中层胚与顶层胚之间） -->
+                        <!-- 夹心第 2 层 -->
                         <g id="cakeFillingLayer2" class="cake-filling-layer"></g>
 
-                        <!-- 第 3 层（顶层）现烤戚风胚 + 奶油抹面外衣 + 顶饰（塞入第 2 层夹心时掀开！） -->
-                        <g id="cakeTopAssembly" class="cake-top-assembly">
-                          <path class="sponge-side" d="M 86 108 L 86 138 Q 160 152 234 138 L 234 108 Z" fill="url(#spongeGrad)" stroke="#D69E4E" stroke-width="1.4" />
-                          <!-- 奶油抹面半透视外衣（顶部温柔裙边 + 侧边轻盈包裹，保留两层夹心诱人层次；点「切面透视」时优雅淡出） -->
-                          <path id="cakeFrostingCoat" class="cake-frosting-coat uncoated"
-                            d="M 83 108 L 83 145 Q 98 156 114 144 Q 130 157 148 145 Q 166 157 184 145 Q 202 156 218 144 Q 230 153 237 143 L 237 108 Z"
-                            fill="url(#creamGrad)" stroke="#EEDFD0" stroke-width="1.4" />
-                          <ellipse id="cakeTopSurface" cx="160" cy="108" rx="76" ry="15" fill="#FBE3B6" stroke="#D69E4E" stroke-width="1.5" />
-                          <g id="cakeCreamPiping" class="cake-cream-piping uncoated" fill="#FFF9F0" stroke="#ECDAC8" stroke-width="1">
-                            <circle cx="96" cy="108" r="5" />
-                            <circle cx="114" cy="101" r="5" />
-                            <circle cx="136" cy="97" r="5" />
-                            <circle cx="160" cy="96" r="5.5" />
-                            <circle cx="184" cy="97" r="5" />
-                            <circle cx="206" cy="101" r="5" />
-                            <circle cx="224" cy="108" r="5" />
+                        <!-- 上部组合（选第 2 层夹心时掀开） -->
+                        <g id="cakeUpperAssembly" class="cake-upper-assembly">
+                          <!-- 韩式加高专属：第 3 层胚 + 夹心第 3 层（仅在 tall 模式下展开！） -->
+                          <g id="cakeTallExtraGroup" class="cake-tall-extra hidden">
+                            <path class="sponge-side" d="M 86 142 L 86 168 Q 160 182 234 168 L 234 142 Z" fill="url(#spongeGrad)" stroke="#D69E4E" stroke-width="1.4" />
+                            <ellipse class="sponge-top" cx="160" cy="142" rx="74" ry="13" fill="#FBE3B6" stroke="#D69E4E" stroke-width="1.1" />
+                            <circle class="sponge-speckle" cx="122" cy="156" r="1.7" fill="#C98F3E" opacity="0.42" />
+                            <circle class="sponge-speckle" cx="198" cy="158" r="1.6" fill="#C98F3E" opacity="0.42" />
+                            <g id="cakeFillingLayer3" class="cake-filling-layer"></g>
                           </g>
 
-                          <!-- 配饰层 -->
-                          <g id="addonMacaronLayer" class="addon-layer"></g>
-                          <g id="addonFruitLayer" class="addon-layer"></g>
-                          <g id="addonCrownLayer" class="addon-layer"></g>
-                          <g id="addonCandleLayer" class="addon-layer"></g>
+                          <!-- 顶层胚 + 奶油外衣 + 顶饰（韩式加高时自动上移 32px 长高！） -->
+                          <g id="cakeTopAssembly" class="cake-top-assembly">
+                            <path class="sponge-side" d="M 86 138 L 86 168 Q 160 182 234 168 L 234 138 Z" fill="url(#spongeGrad)" stroke="#D69E4E" stroke-width="1.4" />
+                            <path id="cakeFrostingCoat" class="cake-frosting-coat uncoated"
+                              d="M 83 138 L 83 175 Q 98 186 114 174 Q 130 187 148 175 Q 166 187 184 175 Q 202 186 218 174 Q 230 183 237 173 L 237 138 Z"
+                              fill="url(#creamGrad)" stroke="#EEDFD0" stroke-width="1.4" />
+                            <ellipse id="cakeTopSurface" cx="160" cy="138" rx="76" ry="15" fill="#FBE3B6" stroke="#D69E4E" stroke-width="1.5" />
+                            <g id="cakeCreamPiping" class="cake-cream-piping uncoated" fill="#FFF9F0" stroke="#ECDAC8" stroke-width="1">
+                              <circle cx="96" cy="138" r="5" />
+                              <circle cx="114" cy="131" r="5" />
+                              <circle cx="136" cy="127" r="5" />
+                              <circle cx="160" cy="126" r="5.5" />
+                              <circle cx="184" cy="127" r="5" />
+                              <circle cx="206" cy="131" r="5" />
+                              <circle cx="224" cy="138" r="5" />
+                            </g>
+
+                            <g id="addonMacaronLayer" class="addon-layer"></g>
+                            <g id="addonFruitLayer" class="addon-layer"></g>
+                            <g id="addonCrownLayer" class="addon-layer"></g>
+                            <g id="addonCandleLayer" class="addon-layer"></g>
+                          </g>
                         </g>
                       </g>
 
@@ -187,18 +199,27 @@
 
                       <!-- 正前方实时巧克力写字贺卡牌 -->
                       <g id="cakeCardPlaque" class="cake-card-plaque hidden">
-                        <rect x="108" y="182" width="104" height="23" rx="7" fill="#5A3320" stroke="#F4D39E" stroke-width="1.5" />
-                        <text id="cakeCardTextSvg" x="160" y="197" text-anchor="middle" fill="#FFF4DE" font-size="10.5" font-weight="600"></text>
+                        <rect x="108" y="212" width="104" height="23" rx="7" fill="#5A3320" stroke="#F4D39E" stroke-width="1.5" />
+                        <text id="cakeCardTextSvg" x="160" y="227" text-anchor="middle" fill="#FFF4DE" font-size="10.5" font-weight="600"></text>
                       </g>
                     </g>
                   </svg>
                 </div>
 
-                <!-- 实时过敏冲突或产能不足拦截提示条（放在互动台下，始终一眼可见） -->
+                <!-- 手机中央聚光弹层专属操作条（停留欣赏 / 自动收起进度条 / 继续挑选） -->
+                <div class="spotlight-footer" id="spotlightFooter">
+                  <div class="spotlight-timer-track"><div id="spotlightTimerBar" class="spotlight-timer-bar"></div></div>
+                  <div class="spotlight-footer-btns">
+                    <button type="button" id="btnPinSpotlight" class="ghost-btn" style="padding:6px 11px;font-size:12px;">📌 留着欣赏</button>
+                    <button type="button" id="btnCloseSpotlight" class="primary-cta" style="padding:7px 15px;font-size:12.5px;">继续挑选 →</button>
+                  </div>
+                </div>
+
+                <!-- 实时过敏冲突或产能不足拦截提示条 -->
                 <div id="formGuardAlert" class="guard-alert hidden"></div>
               </div>
 
-              <!-- 桌面端紧贴左侧互动台底部的实时结算卡（手机端自动吸底悬浮，永不遮挡选项） -->
+              <!-- 桌面端紧贴左侧互动台底部的实时结算卡（手机端吸底悬浮） -->
               <div class="sticky-checkout">
                 <div class="checkout-price-box">
                   <div class="checkout-total">
@@ -214,129 +235,211 @@
               </div>
             </aside>
 
-            <!-- 右侧（电脑滚动）/ 下方（手机滚动）：定制选项卡片流，优先把选夹心配饰放在第一步！ -->
-            <form id="customerOrderForm" class="order-form" novalidate>
-              <!-- Step 1: 纠结党一键抄作业 + 自由选尺寸/4款风味胚/16款双层夹心/奶油外衣/配件 -->
-              <div class="form-card">
-                <div class="form-card-head">
-                  <h3><span class="step-num">1</span> 自由 DIY 定制（想吃啥就自己搭！）</h3>
-                  <span class="hint-pill">3层现烤胚 · 2层夹心任选</span>
-                </div>
+            <!-- 小程序经典「左侧分类专栏 + 右侧清爽选区」定制工作区 -->
+            <form id="customerOrderForm" class="order-form miniapp-split-form" novalidate>
+              <!-- 左侧固定分类专栏（彻底告别上下狂滑！） -->
+              <nav class="diy-sidebar-nav" id="diySidebarNav" aria-label="定制分类导航">
+                <button type="button" class="side-nav-btn active" data-diy-sec="presets">
+                  <span class="side-ico">✨</span>
+                  <span class="side-txt">热门特调</span>
+                  <span class="side-meta" id="navMetaPresets">6款</span>
+                </button>
+                <button type="button" class="side-nav-btn" data-diy-sec="base">
+                  <span class="side-ico">📏</span>
+                  <span class="side-txt">尺寸层高</span>
+                  <span class="side-meta" id="navMetaBase">6寸·2层</span>
+                </button>
+                <button type="button" class="side-nav-btn" data-diy-sec="fillings">
+                  <span class="side-ico">🍓</span>
+                  <span class="side-txt">自选夹心</span>
+                  <span class="side-meta" id="navMetaFillings">0/2层</span>
+                </button>
+                <button type="button" class="side-nav-btn" data-diy-sec="cream">
+                  <span class="side-ico">🎨</span>
+                  <span class="side-txt">奶油装饰</span>
+                  <span class="side-meta" id="navMetaCream">原味</span>
+                </button>
+                <button type="button" class="side-nav-btn" data-diy-sec="notes">
+                  <span class="side-ico">✍️</span>
+                  <span class="side-txt">写字忌口</span>
+                  <span class="side-meta" id="navMetaNotes">可选</span>
+                </button>
+                <button type="button" class="side-nav-btn" data-diy-sec="checkout">
+                  <span class="side-ico">📅</span>
+                  <span class="side-txt">日期下单</span>
+                  <span class="side-meta" id="navMetaCheckout">待填</span>
+                </button>
+              </nav>
 
-                <!-- 纠结党一键抄作业：6款热门零踩雷特调 -->
-                <div class="preset-section">
-                  <div class="preset-head">
-                    <span class="field-label" style="margin:0;">✨ 拿不定主意？闭眼抄作业 · 热门零踩雷特调</span>
-                    <span class="muted-text" style="font-size:11.5px;">点一下自动搭好，也可继续自由微调</span>
-                  </div>
-                  <div id="presetGrid" class="preset-grid"></div>
-                </div>
-
-                <label class="field-label mt-14">选择尺寸</label>
-                <div id="sizeGrid" class="option-grid cols-3"></div>
-
-                <label class="field-label mt-14">选择现烤风味蛋糕胚（零冷冻胚 · 点选立即变色）</label>
-                <div id="spongeGrid" class="option-grid cols-2"></div>
-
-                <!-- 双层自由夹心槽位指示器 -->
-                <div class="filling-header-row mt-14">
-                  <label class="field-label" style="margin:0;">自由搭配双层夹心（16 款任选 2 层，支持双倍同款）</label>
-                  <div class="filling-cat-tabs" id="fillingCatTabs">
-                    <button type="button" class="cat-pill active" data-fcat="all">全部(16)</button>
-                    <button type="button" class="cat-pill" data-fcat="鲜果">🍓 鲜果</button>
-                    <button type="button" class="cat-pill" data-fcat="绵密流心">🍮 绵密流心</button>
-                    <button type="button" class="cat-pill" data-fcat="脆爽麻薯">✨ 脆爽麻薯</button>
-                  </div>
-                </div>
-                <div class="filling-slots-bar" id="fillingSlotsBar">
-                  <button type="button" class="slot-box active" id="slotBox0" data-slot-idx="0">
-                    <span class="slot-tag">夹心第 1 层（下层）</span>
-                    <strong id="slotLabel0">点击下方料塞入</strong>
-                  </button>
-                  <span class="slot-plus">+</span>
-                  <button type="button" class="slot-box" id="slotBox1" data-slot-idx="1">
-                    <span class="slot-tag">夹心第 2 层（上层）</span>
-                    <strong id="slotLabel1">点击下方料塞入</strong>
-                  </button>
-                </div>
-                <div id="fillingGrid" class="option-grid cols-2 filling-grid"></div>
-
-                <label class="field-label mt-14">韩系 ins 奶油抹面色系（免费换色）</label>
-                <div id="frostingColorRow" class="color-swatch-row"></div>
-
-                <label class="field-label mt-14">DIY 颜值配件（可多选，实时装点蛋糕）</label>
-                <div id="addonGrid" class="option-grid cols-2"></div>
-              </div>
-
-              <!-- Step 2: 贺卡写字与高危忌口标注 -->
-              <div class="form-card">
-                <div class="form-card-head">
-                  <h3><span class="step-num">2</span> 贺卡写字与忌口标注</h3>
-                  <span class="hint-pill">实时上牌 · 过敏冲突硬拦截</span>
-                </div>
-
-                <div class="sub-field-group" style="margin-top:0;">
-                  <label class="field-label" for="inputCardText">蛋糕牌 / 贺卡写字（实时显示在蛋糕巧克力牌上）</label>
-                  <input id="inputCardText" type="text" class="text-input" placeholder="例如：小雨20岁快乐" maxlength="24" />
-                </div>
-
-                <div class="sub-field-group">
-                  <label class="field-label" for="inputAllergies">忌口 / 过敏原标注（可点击切换，商家端自动标红防漏）</label>
-                  <input id="inputAllergies" type="text" class="text-input" placeholder="无特殊忌口可留空；如有过敏务必注明" maxlength="60" />
-                  <div class="quick-chips">
-                    <button type="button" class="chip-btn" data-add-allergy="少糖">少糖</button>
-                    <button type="button" class="chip-btn" data-add-allergy="少奶油">少奶油</button>
-                    <button type="button" class="chip-btn danger-chip" data-add-allergy="坚果过敏">⚠️ 坚果过敏</button>
-                    <button type="button" class="chip-btn danger-chip" data-add-allergy="不要芒果">⚠️ 不要芒果</button>
-                    <button type="button" class="chip-btn" data-add-allergy="不放酒精">不放酒精</button>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Step 3: 选日期（防爆单可视化日历）与取货联系信息 -->
-              <div class="form-card">
-                <div class="form-card-head">
-                  <h3><span class="step-num">3</span> 选择取货 / 配送日期与称呼</h3>
-                  <span class="hint-pill">每日限量 5.0 产能点 · 满载自动禁选</span>
-                </div>
-                <div id="calendarGrid" class="calendar-grid">
-                  <div class="skeleton-row">正在加载未来 7 天档期余量...</div>
-                </div>
-
-                <div class="sub-field-group">
-                  <label class="field-label">交付时段</label>
-                  <div id="slotPills" class="pill-group"></div>
-                </div>
-
-                <div class="sub-field-group">
-                  <label class="field-label">交付方式</label>
-                  <div id="deliveryTypePills" class="pill-group"></div>
-                </div>
-
-                <div id="addressFieldWrap" class="sub-field-group hidden">
-                  <label class="field-label" for="inputAddress">校门口配送地址 <span class="req">*</span></label>
-                  <input id="inputAddress" type="text" class="text-input" placeholder="如：西门保安亭 / 北门食堂门口" maxlength="80" />
-                  <div class="quick-chips">
-                    <button type="button" class="chip-btn" data-fill-address="西门保安亭">西门保安亭</button>
-                    <button type="button" class="chip-btn" data-fill-address="北门食堂门口">北门食堂门口</button>
-                    <button type="button" class="chip-btn" data-fill-address="南门快递驿站">南门快递驿站</button>
+              <!-- 右侧聚焦选区（每次只呈现当前所选分类，整洁利落） -->
+              <div class="diy-section-panels">
+                <!-- 分区 1：热门特调一键抄作业 -->
+                <div class="diy-sec-panel active" data-sec-panel="presets">
+                  <div class="form-card compact-card">
+                    <div class="form-card-head">
+                      <h3>✨ 纠结党闭眼抄作业</h3>
+                      <span class="hint-pill">点一下自动搭好 · 含韩式加高款</span>
+                    </div>
+                    <p class="muted-text" style="margin-bottom:10px;">拿不定主意？选一款小红书热门零踩雷特调，套用后仍可在左侧自由改胚体、层高或任意一层夹心！</p>
+                    <div id="presetGrid" class="preset-grid"></div>
+                    <div class="sec-next-row">
+                      <button type="button" class="secondary-cta" data-goto-sec="base">自己从头定制：选尺寸与层高 →</button>
+                    </div>
                   </div>
                 </div>
 
-                <div class="two-col-inputs">
-                  <div class="sub-field-group">
-                    <label class="field-label" for="inputCustomerName">你的称呼 / 昵称 <span class="req">*</span></label>
-                    <input id="inputCustomerName" type="text" class="text-input" placeholder="如：阿梨 / 陈同学" maxlength="20" required />
-                  </div>
-                  <div class="sub-field-group">
-                    <label class="field-label" for="inputPhoneTail">手机尾号（查本人进度用）</label>
-                    <input id="inputPhoneTail" type="text" class="text-input" placeholder="4位尾号，如 8821" maxlength="4" inputmode="numeric" />
+                <!-- 分区 2：尺寸、常规双层/韩式加高三层、4款风味胚 -->
+                <div class="diy-sec-panel" data-sec-panel="base">
+                  <div class="form-card compact-card">
+                    <div class="form-card-head">
+                      <h3>📏 尺寸、层高与现烤风味胚</h3>
+                      <span class="hint-pill">零冷冻胚 · 点选立即变身</span>
+                    </div>
+
+                    <label class="field-label">1. 选择蛋糕尺寸</label>
+                    <div id="sizeGrid" class="option-grid cols-3"></div>
+
+                    <label class="field-label mt-14">2. 选择层数高度（常规 2 层 vs 网红韩式加高 3 层）</label>
+                    <div id="heightGrid" class="option-grid cols-2"></div>
+
+                    <label class="field-label mt-14">3. 选择现烤风味戚风胚</label>
+                    <div id="spongeGrid" class="option-grid cols-2"></div>
+
+                    <div class="sec-next-row">
+                      <button type="button" class="primary-cta" data-goto-sec="fillings">下一步：去塞自由夹心 →</button>
+                    </div>
                   </div>
                 </div>
 
-                <div class="sub-field-group">
-                  <label class="field-label" for="inputNotes">其他备注（色系/造型补充等）</label>
-                  <input id="inputNotes" type="text" class="text-input" placeholder="如：希望奶油颜色偏淡粉色系" maxlength="100" />
+                <!-- 分区 3：16款自由夹心（支持 2 层或 3 层槽位动态切换！） -->
+                <div class="diy-sec-panel" data-sec-panel="fillings">
+                  <div class="form-card compact-card">
+                    <div class="form-card-head">
+                      <h3>🍓 自由搭配夹心（16款任选）</h3>
+                      <span class="hint-pill" id="fillingRuleHint">当前：2 层夹心</span>
+                    </div>
+
+                    <!-- 动态 2 槽或 3 槽夹心指示器 -->
+                    <div class="filling-slots-bar" id="fillingSlotsBar"></div>
+
+                    <div class="filling-cat-tabs" id="fillingCatTabs" style="margin-bottom:10px;">
+                      <button type="button" class="cat-pill active" data-fcat="all">全部(16)</button>
+                      <button type="button" class="cat-pill" data-fcat="鲜果">🍓 鲜果</button>
+                      <button type="button" class="cat-pill" data-fcat="绵密流心">🍮 流心奶冻</button>
+                      <button type="button" class="cat-pill" data-fcat="脆爽麻薯">✨ 脆爽麻薯</button>
+                    </div>
+                    <div id="fillingGrid" class="option-grid cols-2 filling-grid"></div>
+
+                    <div class="sec-next-row">
+                      <button type="button" class="primary-cta" data-goto-sec="cream">下一步：挑奶油口味与配饰 →</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 分区 4：奶油口味、甜度、ins外衣调色、网红配饰 -->
+                <div class="diy-sec-panel" data-sec-panel="cream">
+                  <div class="form-card compact-card">
+                    <div class="form-card-head">
+                      <h3>🎨 奶油风味、甜度与颜值装饰</h3>
+                      <span class="hint-pill">100% 动物淡奶油</span>
+                    </div>
+
+                    <label class="field-label">1. 奶油基底口味</label>
+                    <div id="creamFlavorGrid" class="option-grid cols-2"></div>
+
+                    <label class="field-label mt-14">2. 甜度定制（免费）</label>
+                    <div id="sweetnessPills" class="pill-group"></div>
+
+                    <label class="field-label mt-14">3. 韩系 ins 奶油抹面色系（免费换色）</label>
+                    <div id="frostingColorRow" class="color-swatch-row"></div>
+
+                    <label class="field-label mt-14">4. DIY 颜值配件（可多选，实时飘落装点）</label>
+                    <div id="addonGrid" class="option-grid cols-2"></div>
+
+                    <div class="sec-next-row">
+                      <button type="button" class="primary-cta" data-goto-sec="notes">下一步：贺卡写字与忌口 →</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 分区 5：贺卡写字与忌口标注 -->
+                <div class="diy-sec-panel" data-sec-panel="notes">
+                  <div class="form-card compact-card">
+                    <div class="form-card-head">
+                      <h3>✍️ 贺卡写字与高危忌口</h3>
+                      <span class="hint-pill">实时上牌 · 过敏冲突硬拦截</span>
+                    </div>
+
+                    <div class="sub-field-group" style="margin-top:0;">
+                      <label class="field-label" for="inputCardText">蛋糕巧克力牌写字（实时显示在蛋糕正面）</label>
+                      <input id="inputCardText" type="text" class="text-input" placeholder="例如：小雨20岁快乐" maxlength="24" />
+                    </div>
+
+                    <div class="sub-field-group">
+                      <label class="field-label" for="inputAllergies">忌口 / 过敏原标注（再点可取消，商家端自动标红）</label>
+                      <input id="inputAllergies" type="text" class="text-input" placeholder="无特殊忌口可留空；如有过敏务必注明" maxlength="60" />
+                      <div class="quick-chips">
+                        <button type="button" class="chip-btn" data-add-allergy="少糖">少糖</button>
+                        <button type="button" class="chip-btn" data-add-allergy="少奶油">少奶油</button>
+                        <button type="button" class="chip-btn danger-chip" data-add-allergy="坚果过敏">⚠️ 坚果过敏</button>
+                        <button type="button" class="chip-btn danger-chip" data-add-allergy="不要芒果">⚠️ 不要芒果</button>
+                        <button type="button" class="chip-btn" data-add-allergy="不放酒精">不放酒精</button>
+                      </div>
+                    </div>
+
+                    <div class="sub-field-group">
+                      <label class="field-label" for="inputNotes">造型 / 色系补充备注</label>
+                      <input id="inputNotes" type="text" class="text-input" placeholder="如：希望奶油偏淡粉温柔风，带手绘小花" maxlength="100" />
+                    </div>
+
+                    <div class="sec-next-row">
+                      <button type="button" class="primary-cta" data-goto-sec="checkout">最后一步：选日期与取货信息 →</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 分区 6：日期（防爆单）与联系称呼 -->
+                <div class="diy-sec-panel" data-sec-panel="checkout">
+                  <div class="form-card compact-card">
+                    <div class="form-card-head">
+                      <h3>📅 取货 / 配送日期与称呼</h3>
+                      <span class="hint-pill">每日限量 5.0 产能点 · 防爆单</span>
+                    </div>
+                    <div id="calendarGrid" class="calendar-grid">
+                      <div class="skeleton-row">正在加载未来 7 天档期余量...</div>
+                    </div>
+
+                    <div class="sub-field-group">
+                      <label class="field-label">交付时段</label>
+                      <div id="slotPills" class="pill-group"></div>
+                    </div>
+
+                    <div class="sub-field-group">
+                      <label class="field-label">交付方式</label>
+                      <div id="deliveryTypePills" class="pill-group"></div>
+                    </div>
+
+                    <div id="addressFieldWrap" class="sub-field-group hidden">
+                      <label class="field-label" for="inputAddress">校门口配送地址 <span class="req">*</span></label>
+                      <input id="inputAddress" type="text" class="text-input" placeholder="如：西门保安亭 / 北门食堂门口" maxlength="80" />
+                      <div class="quick-chips">
+                        <button type="button" class="chip-btn" data-fill-address="西门保安亭">西门保安亭</button>
+                        <button type="button" class="chip-btn" data-fill-address="北门食堂门口">北门食堂门口</button>
+                        <button type="button" class="chip-btn" data-fill-address="南门快递驿站">南门快递驿站</button>
+                      </div>
+                    </div>
+
+                    <div class="two-col-inputs">
+                      <div class="sub-field-group">
+                        <label class="field-label" for="inputCustomerName">你的称呼 / 昵称 <span class="req">*</span></label>
+                        <input id="inputCustomerName" type="text" class="text-input" placeholder="如：阿梨 / 陈同学" maxlength="20" required />
+                      </div>
+                      <div class="sub-field-group">
+                        <label class="field-label" for="inputPhoneTail">手机尾号（查本人进度用）</label>
+                        <input id="inputPhoneTail" type="text" class="text-input" placeholder="4位尾号，如 8821" maxlength="4" inputmode="numeric" />
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             </form>
@@ -596,6 +699,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261217v3"></script>
+  <script src="/static/app.js?v=20261217v4"></script>
 </body>
 </html>

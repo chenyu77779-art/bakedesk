@@ -15,6 +15,8 @@ from typing import Any
 from .config import (
     ACTIVE_CAPACITY_STATUSES,
     ADDON_RULES,
+    CAKE_HEIGHT_RULES,
+    CREAM_FLAVOR_RULES,
     DEFAULT_DAILY_MAX_CAPACITY,
     DELIVERY_RULES,
     DELIVERY_SLOTS,
@@ -28,6 +30,7 @@ from .config import (
     SIZE_RULES,
     SPONGE_RULES,
     STOCK_DEDUCTED_STATUSES,
+    SWEETNESS_RULES,
 )
 from .db import db_session, init_db, now_str
 
@@ -44,7 +47,7 @@ ALLERGEN_KEYWORD_RULES: dict[str, tuple[str, ...]] = {
 
 
 def get_catalog() -> dict[str, Any]:
-    """返回前端与智能体可用的标准尺寸、4款戚风胚、16款夹心、6款热门特调与配件规则。"""
+    """返回前端与智能体可用的尺寸、层高、4款戚风胚、16款夹心、奶油口味、甜度、6款特调与配件规则。"""
     return {
         "sizes": [
             {
@@ -54,6 +57,32 @@ def get_catalog() -> dict[str, Any]:
                 "capacity_cost": v["capacity_cost"],
             }
             for k, v in SIZE_RULES.items()
+        ],
+        "heights": [
+            {
+                "code": k,
+                "name": v["name"],
+                "short_name": v["short_name"],
+                "max_fillings": v["max_fillings"],
+                "extra_price": v["extra_price"],
+                "capacity_extra": v["capacity_extra"],
+                "desc": v["desc"],
+            }
+            for k, v in CAKE_HEIGHT_RULES.items()
+        ],
+        "cream_flavors": [
+            {
+                "code": k,
+                "name": v["name"],
+                "extra_price": v["extra_price"],
+                "desc": v["desc"],
+                "contains_nuts": bool(v.get("contains_nuts", False)),
+            }
+            for k, v in CREAM_FLAVOR_RULES.items()
+        ],
+        "sweetness_options": [
+            {"code": k, "name": v["name"], "desc": v["desc"]}
+            for k, v in SWEETNESS_RULES.items()
         ],
         "sponges": [
             {
@@ -116,10 +145,12 @@ def resolve_cake_recipe(
     sponge_code: str | None = None,
     fillings: list[str] | None = None,
     preset_code: str | None = None,
-) -> tuple[str, list[str], str]:
-    """解析并校验蛋糕胚与双层自由夹心，返回 (sponge_code, fillings_list, 可读组合摘要)。"""
+    cake_height: str = "standard",
+) -> tuple[str, list[str], str, str]:
+    """解析并校验蛋糕层高、戚风胚与 1–3 层自由夹心，返回 (sponge_code, fillings_list, 可读组合摘要, cake_height)。"""
     sp = (sponge_code or "").strip()
     fl = [f.strip() for f in (fillings or []) if f and str(f).strip()]
+    ht = (cake_height or "standard").strip()
 
     if preset_code and preset_code.strip() in PRESET_COMBO_MAP:
         preset = PRESET_COMBO_MAP[preset_code.strip()]
@@ -127,6 +158,12 @@ def resolve_cake_recipe(
             sp = preset["sponge_code"]
         if not fl:
             fl = list(preset["fillings"])
+        if ht not in CAKE_HEIGHT_RULES:
+            ht = preset.get("cake_height", "standard")
+
+    if ht not in CAKE_HEIGHT_RULES:
+        raise ValueError(f"不支持的层高编码：{ht}，可选：standard / tall")
+    max_layers = CAKE_HEIGHT_RULES[ht]["max_fillings"]
 
     if not sp:
         sp = "original"
@@ -134,9 +171,9 @@ def resolve_cake_recipe(
         raise ValueError(f"不支持的蛋糕胚编码：{sp}，可选：{' / '.join(SPONGE_RULES.keys())}")
 
     if not fl:
-        raise ValueError("请至少选择 1 层夹心（最多可选 2 层自由搭配）")
-    if len(fl) > 2:
-        raise ValueError("每个蛋糕为两层夹心，最多选择 2 层夹心哦")
+        raise ValueError(f"请至少选择 1 层夹心（当前层高最多可选 {max_layers} 层）")
+    if len(fl) > max_layers:
+        raise ValueError(f"「{CAKE_HEIGHT_RULES[ht]['short_name']}」最多选择 {max_layers} 层夹心哦，如需 3 层请切换为韩式加高款")
 
     for code in fl:
         if code not in FILLING_RULES:
@@ -144,12 +181,13 @@ def resolve_cake_recipe(
 
     sp_name = SPONGE_RULES[sp]["name"]
     fl_names = [FILLING_RULES[c]["name"] for c in fl]
-    if len(fl) == 2 and fl[0] == fl[1]:
-        filling_summary = f"双层{fl_names[0]}"
+    if len(fl) >= 2 and len(set(fl)) == 1:
+        filling_summary = f"{len(fl)}层{fl_names[0]}"
     else:
         filling_summary = " + ".join(fl_names)
-    display_name = f"{sp_name} · {filling_summary}"
-    return sp, fl, display_name
+    prefix = "【加高3层】" if ht == "tall" else ""
+    display_name = f"{prefix}{sp_name} · {filling_summary}"
+    return sp, fl, display_name, ht
 
 
 def calculate_recipe_bom(
@@ -158,11 +196,15 @@ def calculate_recipe_bom(
     fillings: list[str] | None = None,
     addons: list[str] | None = None,
     preset_code: str | None = None,
+    cake_height: str = "standard",
+    cream_flavor: str = "classic_milk",
 ) -> dict[str, float]:
-    """按配置表精确折算单个自由搭配定制蛋糕所需的全部原料清单（BOM）。"""
+    """按配置表精确折算单个自由搭配定制蛋糕（含常规双层或韩式加高三层）所需的全部原料清单（BOM）。"""
     if size_inch not in SIZE_RULES:
         raise ValueError(f"不支持的尺寸：{size_inch} 寸，可选：4 / 6 / 8")
-    sp, fl_list, _ = resolve_cake_recipe(sponge_code=sponge_code, fillings=fillings, preset_code=preset_code)
+    sp, fl_list, _, ht = resolve_cake_recipe(
+        sponge_code=sponge_code, fillings=fillings, preset_code=preset_code, cake_height=cake_height
+    )
 
     addon_list = addons or []
     for code in addon_list:
@@ -170,13 +212,17 @@ def calculate_recipe_bom(
             raise ValueError(f"不支持的加料编码：{code}")
 
     size_cfg = SIZE_RULES[size_inch]
+    height_cfg = CAKE_HEIGHT_RULES[ht]
     scale = size_cfg["fruit_scale"]
 
+    cream_g = round(float(size_cfg["cream_g"]) * float(height_cfg["cream_multiplier"]), 1)
     bom: dict[str, float] = {
-        "cream": float(size_cfg["cream_g"]),
+        "cream": cream_g,
         SPONGE_RULES[sp]["ingredient_code"]: 1.0,
         size_cfg["box_code"]: 1.0,
     }
+    if cream_flavor == "pistachio_cream_base":
+        bom["pistachio_paste"] = round(bom.get("pistachio_paste", 0.0) + round(45.0 * scale, 1), 1)
 
     for f_code in fl_list:
         for ing_code, base_qty in FILLING_RULES[f_code]["ingredients_base"].items():
@@ -190,11 +236,20 @@ def calculate_recipe_bom(
     return bom
 
 
-def check_allergy_conflict(fillings: list[str], allergies: str = "") -> str | None:
-    """逐层检测所选自由夹心是否与顾客忌口/过敏原存在高危冲突。"""
+def check_allergy_conflict(
+    fillings: list[str],
+    allergies: str = "",
+    cream_flavor: str = "classic_milk",
+) -> str | None:
+    """逐层检测所选自由夹心及奶油基底口味是否与顾客忌口/过敏原存在高危冲突。"""
     text = (allergies or "").strip()
     if not text:
         return None
+    cf_cfg = CREAM_FLAVOR_RULES.get(cream_flavor)
+    if cf_cfg and cf_cfg.get("allergen_tag"):
+        kws = ALLERGEN_KEYWORD_RULES.get(cf_cfg["allergen_tag"], ())
+        if kws and any(kw in text for kw in kws):
+            return f"高危忌口/过敏冲突：所选奶油口味「{cf_cfg['name']}」与备注「{text}」冲突，请更换奶油口味！"
     for code in fillings:
         cfg = FILLING_RULES.get(code)
         if not cfg:
@@ -214,15 +269,20 @@ def calculate_quote(
     delivery_type: str = "pickup",
     allergies: str = "",
     preset_code: str | None = None,
+    cake_height: str = "standard",
+    cream_flavor: str = "classic_milk",
+    sweetness: str = "less_50",
 ) -> dict[str, Any]:
-    """根据标准价目表精确计算：尺寸基础价 + 戚风胚加价 + 双层夹心按尺寸阶梯加价 + 配件 + 配送费。"""
+    """根据标准价目表精确计算：尺寸基础价 + 加高三层加价 + 戚风胚 + 双/三层夹心阶梯加价 + 奶油口味 + 配件 + 配送费。"""
     if size_inch not in SIZE_RULES:
         raise ValueError(f"不支持的尺寸：{size_inch} 寸，可选：4 / 6 / 8")
     if delivery_type not in DELIVERY_RULES:
         raise ValueError(f"不支持的交付方式：{delivery_type}，可选：pickup / campus_delivery")
+    cf_key = cream_flavor if cream_flavor in CREAM_FLAVOR_RULES else "classic_milk"
+    sw_key = sweetness if sweetness in SWEETNESS_RULES else "less_50"
 
-    sp, fl_list, display_name = resolve_cake_recipe(
-        sponge_code=sponge_code, fillings=fillings, preset_code=preset_code
+    sp, fl_list, display_name, ht = resolve_cake_recipe(
+        sponge_code=sponge_code, fillings=fillings, preset_code=preset_code, cake_height=cake_height
     )
     addon_list = list(dict.fromkeys(addons or []))
     for code in addon_list:
@@ -230,7 +290,9 @@ def calculate_quote(
             raise ValueError(f"不支持的加料编码：{code}")
 
     size_cfg = SIZE_RULES[size_inch]
+    height_cfg = CAKE_HEIGHT_RULES[ht]
     sponge_cfg = SPONGE_RULES[sp]
+    cream_cfg = CREAM_FLAVOR_RULES[cf_key]
     delivery_cfg = DELIVERY_RULES[delivery_type]
 
     filling_items = [
@@ -251,7 +313,9 @@ def calculate_quote(
 
     total_price = round(
         size_cfg["base_price"]
+        + height_cfg["extra_price"]
         + sponge_cfg["extra_price"]
+        + cream_cfg["extra_price"]
         + fillings_extra_total
         + addons_total
         + delivery_cfg["fee"],
@@ -259,14 +323,28 @@ def calculate_quote(
     )
     deposit_required = float(math.floor(total_price * DEPOSIT_RATE))
     balance_due = round(total_price - deposit_required, 2)
-    bom = calculate_recipe_bom(size_inch, sponge_code=sp, fillings=fl_list, addons=addon_list)
-    conflict = check_allergy_conflict(fl_list, allergies)
+    cap_cost = round(size_cfg["capacity_cost"] + height_cfg["capacity_extra"], 2)
+    bom = calculate_recipe_bom(
+        size_inch,
+        sponge_code=sp,
+        fillings=fl_list,
+        addons=addon_list,
+        cake_height=ht,
+        cream_flavor=cf_key,
+    )
+    conflict = check_allergy_conflict(fl_list, allergies, cream_flavor=cf_key)
 
     return {
         "size_inch": size_inch,
         "size_label": size_cfg["label"],
+        "cake_height": ht,
+        "cake_height_name": height_cfg["short_name"],
         "sponge_code": sp,
         "sponge_name": sponge_cfg["name"],
+        "cream_flavor": cf_key,
+        "cream_flavor_name": cream_cfg["name"],
+        "sweetness": sw_key,
+        "sweetness_name": SWEETNESS_RULES[sw_key]["name"],
         "fillings": fl_list,
         "filling_items": filling_items,
         "flavor_name": display_name,
@@ -274,7 +352,9 @@ def calculate_quote(
         "delivery_name": delivery_cfg["name"],
         "breakdown": {
             "base_price": size_cfg["base_price"],
+            "height_extra": height_cfg["extra_price"],
             "sponge_extra": sponge_cfg["extra_price"],
+            "cream_extra": cream_cfg["extra_price"],
             "fillings_extra": fillings_extra_total,
             "addons": addon_items,
             "addons_total": addons_total,
@@ -283,7 +363,7 @@ def calculate_quote(
         "total_price": total_price,
         "deposit_required": deposit_required,
         "balance_due": balance_due,
-        "capacity_cost": size_cfg["capacity_cost"],
+        "capacity_cost": cap_cost,
         "bom_ingredients": bom,
         "allergy_conflict_warning": conflict,
     }
@@ -292,6 +372,7 @@ def calculate_quote(
 def check_daily_capacity(
     delivery_date: str,
     size_inch: int | None = None,
+    cake_height: str = "standard",
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
     """查询指定日期的产能占用、剩余容量与是否允许接新单（防爆单核心校验）。"""
@@ -350,7 +431,8 @@ def check_daily_capacity(
     if size_inch is not None:
         if size_inch not in SIZE_RULES:
             raise ValueError(f"不支持的尺寸：{size_inch} 寸，可选：4 / 6 / 8")
-        needed = SIZE_RULES[size_inch]["capacity_cost"]
+        ht = cake_height if cake_height in CAKE_HEIGHT_RULES else "standard"
+        needed = round(SIZE_RULES[size_inch]["capacity_cost"] + CAKE_HEIGHT_RULES[ht]["capacity_extra"], 2)
         can_accept = (used_points + needed) <= max_points + 1e-9
         result["requested_size_inch"] = size_inch
         result["requested_capacity_cost"] = needed
@@ -382,15 +464,23 @@ def _get_ingredient_map(conn) -> dict[str, dict[str, Any]]:
     return {r["code"]: dict(r) for r in rows}
 
 
-def _extract_order_recipe(row_dict: dict[str, Any]) -> tuple[str, list[str]]:
+def _extract_order_recipe(row_dict: dict[str, Any]) -> tuple[str, list[str], str, str]:
     sp = row_dict.get("sponge_code") or "original"
     if sp not in SPONGE_RULES:
         sp = "original"
+    ht = row_dict.get("cake_height") or "standard"
+    if ht not in CAKE_HEIGHT_RULES:
+        ht = "standard"
+    cf = row_dict.get("cream_flavor") or "classic_milk"
+    if cf not in CREAM_FLAVOR_RULES:
+        cf = "classic_milk"
     raw_fl = json.loads(row_dict.get("fillings_json") or "[]")
     fl = [c for c in raw_fl if c in FILLING_RULES]
     if not fl:
         fl = ["strawberry", "taro_paste"]
-    return sp, fl
+    if len(fl) > CAKE_HEIGHT_RULES[ht]["max_fillings"]:
+        ht = "tall"
+    return sp, fl, ht, cf
 
 
 def _aggregate_pending_bom(
@@ -412,8 +502,10 @@ def _aggregate_pending_bom(
     for r in rows:
         order_dict = dict(r)
         addons = json.loads(order_dict["addons_json"] or "[]")
-        sp, fl = _extract_order_recipe(order_dict)
-        bom = calculate_recipe_bom(order_dict["size_inch"], sponge_code=sp, fillings=fl, addons=addons)
+        sp, fl, ht, cf = _extract_order_recipe(order_dict)
+        bom = calculate_recipe_bom(
+            order_dict["size_inch"], sponge_code=sp, fillings=fl, addons=addons, cake_height=ht, cream_flavor=cf
+        )
         order_dict["addons"] = addons
         order_dict["bom"] = bom
         orders_list.append(order_dict)
@@ -429,12 +521,20 @@ def check_capacity_and_stock(
     fillings: list[str] | None = None,
     addons: list[str] | None = None,
     preset_code: str | None = None,
+    cake_height: str = "standard",
+    cream_flavor: str = "classic_milk",
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
     """同时核查指定日期是否爆单，以及叠加本单自由搭配 BOM 后冰箱库存是否够用。"""
-    cap = check_daily_capacity(delivery_date, size_inch=size_inch, db_path=db_path)
+    cap = check_daily_capacity(delivery_date, size_inch=size_inch, cake_height=cake_height, db_path=db_path)
     new_bom = calculate_recipe_bom(
-        size_inch, sponge_code=sponge_code, fillings=fillings, addons=addons, preset_code=preset_code
+        size_inch,
+        sponge_code=sponge_code,
+        fillings=fillings,
+        addons=addons,
+        preset_code=preset_code,
+        cake_height=cake_height,
+        cream_flavor=cream_flavor,
     )
 
     today_str = date.today().isoformat()
@@ -497,13 +597,22 @@ def check_capacity_and_stock(
 def _row_to_order_dict(row, events: list[dict] | None = None) -> dict[str, Any]:
     d = dict(row)
     addons = json.loads(d.get("addons_json") or "[]")
-    sp, fl = _extract_order_recipe(d)
+    sp, fl, ht, cf = _extract_order_recipe(d)
+    sw = d.get("sweetness") or "less_50"
+    if sw not in SWEETNESS_RULES:
+        sw = "less_50"
+    d["cake_height"] = ht
+    d["cake_height_name"] = CAKE_HEIGHT_RULES[ht]["short_name"]
+    d["cream_flavor"] = cf
+    d["cream_flavor_name"] = CREAM_FLAVOR_RULES[cf]["name"]
+    d["sweetness"] = sw
+    d["sweetness_name"] = SWEETNESS_RULES[sw]["name"]
     d["sponge_code"] = sp
     d["sponge_name"] = SPONGE_RULES[sp]["name"]
     d["fillings"] = fl
     d["filling_names"] = [FILLING_RULES[c]["name"] for c in fl]
     if not d.get("flavor_name"):
-        _, _, display_name = resolve_cake_recipe(sp, fl)
+        _, _, display_name, _ = resolve_cake_recipe(sp, fl, cake_height=ht)
         d["flavor_name"] = display_name
     d["addons"] = addons
     d["addon_names"] = [ADDON_RULES[a]["name"] for a in addons if a in ADDON_RULES]
@@ -519,7 +628,9 @@ def _row_to_order_dict(row, events: list[dict] | None = None) -> dict[str, Any]:
     d["status_desc"] = status_info["desc"]
     d["has_allergy_alert"] = bool(d.get("has_allergy_alert"))
     d["stock_deducted"] = bool(d.get("stock_deducted"))
-    d["bom"] = calculate_recipe_bom(d["size_inch"], sponge_code=sp, fillings=fl, addons=addons)
+    d["bom"] = calculate_recipe_bom(
+        d["size_inch"], sponge_code=sp, fillings=fl, addons=addons, cake_height=ht, cream_flavor=cf
+    )
     if events is not None:
         d["events"] = events
     return d
@@ -533,6 +644,9 @@ def create_order(
     sponge_code: str = "original",
     fillings: list[str] | None = None,
     preset_code: str | None = None,
+    cake_height: str = "standard",
+    cream_flavor: str = "classic_milk",
+    sweetness: str = "less_50",
     delivery_type: str = "pickup",
     delivery_address: str = "",
     addons: list[str] | None = None,
@@ -545,7 +659,7 @@ def create_order(
     deposit_paid: float | None = None,
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """创建自由定制蛋糕预定单：执行防爆单拦截、阶梯精准算价、过敏冲突拦截并写入首条进度。"""
+    """创建自由定制蛋糕预定单：执行防爆单拦截、加高/夹心阶梯算价、过敏冲突拦截并写入首条进度。"""
     customer_name = customer_name.strip()
     if not customer_name:
         raise ValueError("请填写顾客昵称或称呼")
@@ -560,11 +674,11 @@ def create_order(
     phone_tail = phone_digits[-4:] if len(phone_digits) >= 4 else (phone_digits.zfill(4) if phone_digits else "0000")
 
     # 1. 防爆单产能硬拦截
-    cap = check_daily_capacity(delivery_date, size_inch=size_inch, db_path=db_path)
+    cap = check_daily_capacity(delivery_date, size_inch=size_inch, cake_height=cake_height, db_path=db_path)
     if not cap["can_accept"]:
         raise ValueError(cap["reason"])
 
-    # 2. 解析胚体与双层夹心 + 精确算价 + 过敏安全检测
+    # 2. 解析层高、胚体与自由夹心 + 精确算价 + 过敏安全检测
     quote = calculate_quote(
         size_inch=size_inch,
         sponge_code=sponge_code,
@@ -573,12 +687,18 @@ def create_order(
         delivery_type=delivery_type,
         allergies=allergies,
         preset_code=preset_code,
+        cake_height=cake_height,
+        cream_flavor=cream_flavor,
+        sweetness=sweetness,
     )
     if quote["allergy_conflict_warning"]:
         raise ValueError(quote["allergy_conflict_warning"])
 
     sp = quote["sponge_code"]
     fl_list = quote["fillings"]
+    ht = quote["cake_height"]
+    cf_key = quote["cream_flavor"]
+    sw_key = quote["sweetness"]
     addon_list = [item["code"] for item in quote["breakdown"]["addons"]]
     frosting_key = frosting_color if frosting_color in FROSTING_COLORS else "ivory"
     deposit = quote["deposit_required"] if deposit_paid is None else round(float(deposit_paid), 2)
@@ -601,12 +721,13 @@ def create_order(
             INSERT INTO orders (
                 id, customer_name, customer_phone_tail, source,
                 delivery_date, delivery_slot, delivery_type, delivery_address,
-                size_inch, sponge_code, sponge_name, fillings_json,
+                size_inch, cake_height, sponge_code, sponge_name, fillings_json,
+                cream_flavor, sweetness,
                 flavor_code, flavor_name, frosting_color, addons_json,
                 card_text, allergies, has_allergy_alert,
                 capacity_cost, total_price, deposit_paid,
                 status, stock_deducted, finished_photo_url, notes, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'accepted', 0, '', ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'accepted', 0, '', ?, ?, ?)
             """,
             (
                 order_id,
@@ -618,9 +739,12 @@ def create_order(
                 delivery_type,
                 delivery_address,
                 size_inch,
+                ht,
                 sp,
                 quote["sponge_name"],
                 json.dumps(fl_list, ensure_ascii=False),
+                cf_key,
+                sw_key,
                 preset_code or "custom",
                 quote["flavor_name"],
                 frosting_key,
@@ -688,8 +812,14 @@ def _strip_merchant_private_fields(order: dict[str, Any]) -> dict[str, Any]:
         "delivery_address",
         "size_inch",
         "size_label",
+        "cake_height",
+        "cake_height_name",
         "sponge_code",
         "sponge_name",
+        "cream_flavor",
+        "cream_flavor_name",
+        "sweetness",
+        "sweetness_name",
         "fillings",
         "filling_names",
         "flavor_name",
@@ -832,8 +962,10 @@ def update_order_status(
         if new_status in STOCK_DEDUCTED_STATUSES and stock_deducted == 0:
             row_dict = dict(row)
             addons = json.loads(row_dict.get("addons_json") or "[]")
-            sp, fl = _extract_order_recipe(row_dict)
-            bom = calculate_recipe_bom(row_dict["size_inch"], sponge_code=sp, fillings=fl, addons=addons)
+            sp, fl, ht, cf = _extract_order_recipe(row_dict)
+            bom = calculate_recipe_bom(
+                row_dict["size_inch"], sponge_code=sp, fillings=fl, addons=addons, cake_height=ht, cream_flavor=cf
+            )
             ing_map = _get_ingredient_map(conn)
             for code, qty in bom.items():
                 if code not in ing_map:

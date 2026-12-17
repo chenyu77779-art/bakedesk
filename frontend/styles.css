@@ -245,10 +245,53 @@ button, input, select {
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* ---------------- 顾客类小程序外壳 + 宽屏左台右选分屏工作台 ---------------- */
+/* ---------------- 顾客类小程序外壳 + 宽屏左台右分栏 / 手机左专栏+中央聚光弹层 ---------------- */
 .miniapp-shell {
-  max-width: 1080px;
+  max-width: 1120px;
   margin: 0 auto;
+}
+
+.miniapp-banner-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mobile-stage-controls {
+  display: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.mini-pill-toggle {
+  border: 1px solid #e1c6b0;
+  background: rgba(255, 255, 255, 0.86);
+  color: var(--text-muted);
+  padding: 5px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mini-pill-toggle.active {
+  border-color: #d9a774;
+  background: #fff7eb;
+  color: #9e5b1e;
+}
+
+.mini-cake-fab {
+  border: none;
+  background: linear-gradient(135deg, #df6541, #c24927);
+  color: #fff;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(201, 87, 54, 0.3);
 }
 
 #custPanelTrack {
@@ -258,8 +301,8 @@ button, input, select {
 
 .diy-workbench {
   display: grid;
-  grid-template-columns: 420px minmax(0, 1fr);
-  gap: 18px;
+  grid-template-columns: 396px minmax(0, 1fr);
+  gap: 16px;
   align-items: start;
 }
 
@@ -267,6 +310,117 @@ button, input, select {
   position: sticky;
   top: 74px;
   z-index: 25;
+}
+
+.spotlight-backdrop,
+.spotlight-footer {
+  display: none;
+}
+
+/* 经典点单小程序：左侧固定分类专栏 + 右侧清爽聚焦选区 */
+.miniapp-split-form {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.diy-sidebar-nav {
+  position: sticky;
+  top: 74px;
+  background: #f6ede4;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 6px 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.side-nav-btn {
+  border: none;
+  background: transparent;
+  border-radius: 12px;
+  padding: 9px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+  color: var(--text-muted);
+  position: relative;
+  transition: all 0.16s ease;
+}
+
+.side-nav-btn.active {
+  background: var(--surface);
+  color: var(--primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.side-nav-btn.active::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 22%;
+  bottom: 22%;
+  width: 3.5px;
+  border-radius: 999px;
+  background: var(--primary);
+}
+
+.side-ico {
+  font-size: 16px;
+  line-height: 1.1;
+}
+
+.side-txt {
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.side-meta {
+  font-size: 10px;
+  font-weight: 700;
+  color: #9e7f69;
+  background: rgba(255, 255, 255, 0.72);
+  padding: 0 5px;
+  border-radius: 999px;
+  max-width: 78px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side-nav-btn.active .side-meta {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.diy-section-panels {
+  min-width: 0;
+}
+
+.diy-sec-panel {
+  display: none;
+}
+
+.diy-sec-panel.active {
+  display: block;
+  animation: fadeSlide 0.2s ease;
+}
+
+.compact-card {
+  padding: 14px;
+  margin-bottom: 0;
+}
+
+.sec-next-row {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  justify-content: flex-end;
 }
 
 .miniapp-banner {
@@ -539,10 +693,20 @@ button, input, select {
 .cake-svg.size-6 .cake-scale-group { transform: scale(1.0); }
 .cake-svg.size-8 .cake-scale-group { transform: scale(1.13); }
 
-/* 中层与顶层蛋糕胚双层掀盖、切面透视与轻压回弹动画 */
-.cake-mid-assembly {
-  transform-origin: 160px 168px;
+/* 中层、加高第3层与顶层蛋糕胚多级掀盖、韩式加高动态长高与切面透视秀 */
+.cake-mid-assembly,
+.cake-upper-assembly,
+.cake-top-assembly {
   transition: transform 0.42s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+.cake-mid-assembly { transform-origin: 160px 198px; }
+.cake-upper-assembly { transform-origin: 160px 168px; }
+.cake-top-assembly { transform-origin: 160px 142px; }
+
+/* 韩式加高模式：顶层优雅向上长高 32px，露出第 3 层戚风胚与第 3 层夹心！ */
+.cake-svg.tall-mode .cake-top-assembly {
+  transform: translateY(-32px);
 }
 
 .cake-svg.mid-open .cake-mid-assembly {
@@ -553,30 +717,33 @@ button, input, select {
   animation: lidPressBounce 0.42s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-.cake-top-assembly {
-  transform-origin: 160px 134px;
-  transition: transform 0.42s cubic-bezier(0.34, 1.45, 0.64, 1);
+.cake-svg.upper-open .cake-upper-assembly {
+  transform: translateY(-40px) rotate(1.8deg);
 }
 
 .cake-svg.lid-open .cake-top-assembly {
   transform: translateY(-40px) rotate(2.2deg);
 }
 
-.cake-svg.lid-bounce .cake-top-assembly {
-  animation: lidPressBounce 0.44s cubic-bezier(0.34, 1.56, 0.64, 1);
+.cake-svg.tall-mode.lid-open .cake-top-assembly {
+  transform: translateY(-72px) rotate(2.2deg);
 }
 
-/* 切面透视秀模式：奶油外衣轻柔褪为半透明薄纱，三层风味胚+双层夹心断面清晰震撼！ */
+/* 切面透视秀模式：奶油外衣褪为半透明薄纱，3层/4层胚+夹心断面清晰呈现！ */
 .cake-svg.cutaway-mode .cake-frosting-coat {
-  opacity: 0.24 !important;
+  opacity: 0.22 !important;
 }
 
 .cake-svg.cutaway-mode .cake-mid-assembly {
+  transform: translateY(-7px);
+}
+
+.cake-svg.cutaway-mode .cake-upper-assembly {
   transform: translateY(-8px);
 }
 
-.cake-svg.cutaway-mode .cake-top-assembly {
-  transform: translateY(-10px);
+.cake-svg.cutaway-mode.tall-mode .cake-top-assembly {
+  transform: translateY(-40px);
 }
 
 @keyframes lidPressBounce {
@@ -960,9 +1127,9 @@ button, input, select {
 
 .filling-slots-bar {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  align-items: stretch;
+  gap: 7px;
   margin-bottom: 10px;
 }
 
@@ -2304,48 +2471,124 @@ button, input, select {
   color: var(--text);
 }
 
-/* ---------------- 平板与手机窄屏响应式适配（顶部紧凑吸顶互动台，边滑边看蛋糕动画！） ---------------- */
+/* ---------------- 平板与手机窄屏响应式适配（左专栏小程序 + 屏幕中央聚光制作弹层！） ---------------- */
 @media (max-width: 920px) {
+  .mobile-stage-controls {
+    display: inline-flex;
+  }
+
   .diy-workbench {
-    grid-template-columns: 1fr;
-    gap: 12px;
+    display: block;
   }
 
+  /* 手机端平时把互动台藏起来不占屏，只保留底部的固定结算条 */
   .diy-stage-column {
-    position: sticky;
-    top: 56px;
-    z-index: 28;
+    position: static;
   }
 
-  .diy-stage-card {
-    padding: 10px 12px 8px;
-    border-radius: 18px;
-    box-shadow: 0 10px 24px rgba(107, 63, 35, 0.16);
-  }
-
-  .atelier-watermark {
+  .diy-stage-column .diy-stage-card {
     display: none;
   }
 
+  /* 当选配料触发或点击「🎂 看蛋糕」时，作为屏幕正中央半透明磨砂聚光舞台优雅浮现！ */
+  .diy-stage-column.spotlight-open .spotlight-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(34, 20, 13, 0.56);
+    backdrop-filter: blur(5px);
+    z-index: 65;
+    animation: fadeInBg 0.2s ease;
+  }
+
+  .diy-stage-column.spotlight-open .diy-stage-card {
+    display: block;
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: min(360px, calc(100vw - 24px));
+    max-height: 86vh;
+    overflow-y: auto;
+    z-index: 70;
+    padding: 13px 14px 12px;
+    border-radius: 22px;
+    box-shadow: 0 22px 54px rgba(34, 18, 10, 0.36);
+    animation: spotlightPop 0.28s cubic-bezier(0.34, 1.45, 0.64, 1);
+  }
+
+  .diy-stage-column.spotlight-open .spotlight-footer {
+    display: block;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed #e6d1be;
+  }
+
+  .spotlight-timer-track {
+    height: 3px;
+    background: #f0e3d6;
+    border-radius: 999px;
+    overflow: hidden;
+    margin-bottom: 8px;
+  }
+
+  .spotlight-timer-bar {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #df6541, #e8b55a);
+    border-radius: 999px;
+  }
+
+  .spotlight-timer-bar.running {
+    animation: timerShrink var(--spotlight-ms, 1800ms) linear forwards;
+  }
+
+  @keyframes timerShrink {
+    from { width: 100%; }
+    to { width: 0%; }
+  }
+
+  @keyframes fadeInBg {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  @keyframes spotlightPop {
+    from { opacity: 0; transform: translate(-50%, -44%) scale(0.88); }
+    to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  }
+
+  .spotlight-footer-btns {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
   .cake-svg {
-    max-width: 210px;
-    max-height: 158px;
+    max-width: 265px;
   }
 
-  .cake-action-caption {
-    font-size: 11px;
-    padding: 2px 9px;
+  .miniapp-split-form {
+    grid-template-columns: 78px minmax(0, 1fr);
+    gap: 8px;
   }
 
-  .diy-live-spec {
-    font-size: 13.5px;
+  .diy-sidebar-nav {
+    top: 62px;
+    padding: 5px 4px;
   }
+
+  .side-nav-btn {
+    padding: 8px 3px;
+  }
+
+  .side-txt { font-size: 11px; }
 
   .order-form {
-    padding-bottom: 96px;
+    padding-bottom: 88px;
   }
 
-  /* 手机端结算栏吸底悬浮，给上方紧凑蛋糕台腾出空间 */
   .sticky-checkout {
     position: fixed;
     left: 50%;
@@ -2371,4 +2614,5 @@ button, input, select {
   .primary-cta { padding: 10px 14px; font-size: 13px; }
   .step-label { font-size: 10px; }
   .opt-card { padding: 8px 9px; }
+  .compact-card { padding: 11px; }
 }

@@ -81,8 +81,11 @@ async def disable_static_cache(request, call_next):
 
 class QuoteRequest(BaseModel):
     size_inch: int = Field(..., description="蛋糕尺寸：4 / 6 / 8")
-    sponge_code: str = Field(default="original", description="戚风胚编码：original/pandan/black_tea/cocoa")
-    fillings: list[str] = Field(default_factory=list, description="1-2层自由搭配夹心编码")
+    cake_height: str = Field(default="standard", description="standard(双层) / tall(韩式加高三层)")
+    sponge_code: str = Field(default="original", description="戚风胚编码")
+    fillings: list[str] = Field(default_factory=list, description="1-3层自由搭配夹心编码")
+    cream_flavor: str = Field(default="classic_milk", description="奶油基底口味")
+    sweetness: str = Field(default="less_50", description="甜度")
     preset_code: str | None = Field(default=None, description="可选热门特调编码")
     addons: list[str] = Field(default_factory=list, description="可选加料编码列表")
     delivery_type: str = Field(default="pickup", description="交付方式：pickup / campus_delivery")
@@ -97,8 +100,11 @@ class CreateOrderRequest(BaseModel):
     delivery_type: str = Field(default="pickup")
     delivery_address: str = Field(default="", max_length=100)
     size_inch: int = Field(..., description="4 / 6 / 8")
+    cake_height: str = Field(default="standard")
     sponge_code: str = Field(default="original")
     fillings: list[str] = Field(default_factory=list)
+    cream_flavor: str = Field(default="classic_milk")
+    sweetness: str = Field(default="less_50")
     preset_code: str | None = Field(default=None)
     frosting_color: str = Field(default="ivory", description="奶油抹面色系")
     addons: list[str] = Field(default_factory=list)
@@ -167,8 +173,11 @@ def api_quote(payload: QuoteRequest) -> dict[str, Any]:
     try:
         return calculate_quote(
             size_inch=payload.size_inch,
+            cake_height=payload.cake_height,
             sponge_code=payload.sponge_code,
             fillings=payload.fillings,
+            cream_flavor=payload.cream_flavor,
+            sweetness=payload.sweetness,
             preset_code=payload.preset_code,
             addons=payload.addons,
             delivery_type=payload.delivery_type,
@@ -184,8 +193,10 @@ def api_check_capacity_stock(payload: QuoteRequest, delivery_date: str = Query(.
         return check_capacity_and_stock(
             delivery_date=delivery_date,
             size_inch=payload.size_inch,
+            cake_height=payload.cake_height,
             sponge_code=payload.sponge_code,
             fillings=payload.fillings,
+            cream_flavor=payload.cream_flavor,
             preset_code=payload.preset_code,
             addons=payload.addons,
         )
@@ -249,8 +260,11 @@ def api_create_order(payload: CreateOrderRequest) -> dict[str, Any]:
             delivery_type=payload.delivery_type,
             delivery_address=payload.delivery_address,
             size_inch=payload.size_inch,
+            cake_height=payload.cake_height,
             sponge_code=payload.sponge_code,
             fillings=payload.fillings,
+            cream_flavor=payload.cream_flavor,
+            sweetness=payload.sweetness,
             preset_code=payload.preset_code,
             frosting_color=payload.frosting_color,
             addons=payload.addons,

@@ -73,9 +73,12 @@ CREATE TABLE IF NOT EXISTS orders (
     delivery_type TEXT NOT NULL,
     delivery_address TEXT NOT NULL DEFAULT '',
     size_inch INTEGER NOT NULL,
+    cake_height TEXT NOT NULL DEFAULT 'standard',
     sponge_code TEXT NOT NULL DEFAULT 'original',
     sponge_name TEXT NOT NULL DEFAULT '原味戚风胚',
     fillings_json TEXT NOT NULL DEFAULT '[]',
+    cream_flavor TEXT NOT NULL DEFAULT 'classic_milk',
+    sweetness TEXT NOT NULL DEFAULT 'less_50',
     flavor_code TEXT NOT NULL DEFAULT 'custom',
     flavor_name TEXT NOT NULL DEFAULT '',
     frosting_color TEXT NOT NULL DEFAULT 'ivory',
@@ -139,6 +142,12 @@ def init_db(db_path: Path | str | None = None) -> Path:
             conn.execute("ALTER TABLE orders ADD COLUMN sponge_name TEXT NOT NULL DEFAULT '原味戚风胚'")
         if "fillings_json" not in cols:
             conn.execute("ALTER TABLE orders ADD COLUMN fillings_json TEXT NOT NULL DEFAULT '[]'")
+        if "cake_height" not in cols:
+            conn.execute("ALTER TABLE orders ADD COLUMN cake_height TEXT NOT NULL DEFAULT 'standard'")
+        if "cream_flavor" not in cols:
+            conn.execute("ALTER TABLE orders ADD COLUMN cream_flavor TEXT NOT NULL DEFAULT 'classic_milk'")
+        if "sweetness" not in cols:
+            conn.execute("ALTER TABLE orders ADD COLUMN sweetness TEXT NOT NULL DEFAULT 'less_50'")
         ts = now_str()
         for item in INGREDIENT_CATALOG:
             conn.execute(
