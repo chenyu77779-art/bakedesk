@@ -305,27 +305,44 @@
           </form>
         </div>
 
-        <!-- 顾客子页 2：淘宝快递式制作进度追踪 -->
+        <!-- 顾客子页 2：本人专属制作进度追踪（严格隐私隔离） -->
         <div id="custPanelTrack" class="cust-panel">
           <div class="form-card">
             <div class="form-card-head">
-              <h3>📦 实时查询蛋糕制作进度</h3>
-              <span class="hint-pill">店主或 MCP 更新后实时同步</span>
+              <h3>📦 我的定制进度查询</h3>
+              <span class="hint-pill">🔒 仅限本人凭证查看</span>
             </div>
-            <div class="search-bar-row">
-              <input id="inputTrackQuery" type="text" class="text-input" placeholder="输入订单号、昵称或手机后4位（如：阿梨 / 5567）" />
-              <button type="button" id="btnTrackSearch" class="secondary-cta">查询</button>
+            <div class="privacy-notice">
+              🔒 隐私保护：本页面仅自动记住<strong>当前设备</strong>提交的定制单；查询跨设备或私信录单，需输入<strong>完整专属订单号</strong>或<strong>本人称呼 + 4位手机尾号</strong>双重核验，绝不公开他人订单。
             </div>
-            <div class="quick-track-samples">
-              <span class="sample-label">快捷体验：</span>
-              <div id="trackQuickButtons" class="quick-chips"></div>
+
+            <!-- 本机已下单快捷记录（仅存在当前浏览器 localStorage，绝不含他人订单） -->
+            <div id="myLocalOrdersWrap" class="quick-track-samples hidden">
+              <span class="sample-label">本机我的订单：</span>
+              <div id="myLocalOrderButtons" class="quick-chips"></div>
+            </div>
+
+            <div class="track-mode-tabs" role="tablist">
+              <button type="button" id="btnTrackModeId" class="track-mode-btn active" data-track-mode="order_id">凭完整订单号查单</button>
+              <button type="button" id="btnTrackModeVerify" class="track-mode-btn" data-track-mode="verify">凭称呼 + 手机尾号核验</button>
+            </div>
+
+            <div id="trackModeIdBox" class="search-bar-row">
+              <input id="inputTrackOrderId" type="text" class="text-input" placeholder="输入完整专属订单号（如：BK-20261219-01）" />
+              <button type="button" id="btnTrackSearchId" class="secondary-cta">精确查询</button>
+            </div>
+
+            <div id="trackModeVerifyBox" class="verify-bar-row hidden">
+              <input id="inputTrackName" type="text" class="text-input" placeholder="下单时的称呼 / 昵称" maxlength="20" />
+              <input id="inputTrackTail" type="text" class="text-input" placeholder="4位手机尾号" maxlength="4" inputmode="numeric" />
+              <button type="button" id="btnTrackSearchVerify" class="secondary-cta">核验查询</button>
             </div>
           </div>
 
           <div id="trackResultContainer" class="track-results">
             <div class="empty-state">
               <div class="empty-emoji">🎂</div>
-              <p>输入订单号或点击上方快捷体验单，即可像查快递一样实时看蛋糕制作进度</p>
+              <p>提交定制单后将自动显示你的专属制作进度；或使用上方凭证查询你的私信定制单</p>
             </div>
           </div>
         </div>

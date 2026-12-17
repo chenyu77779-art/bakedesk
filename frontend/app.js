@@ -29,10 +29,42 @@ const state = {
   latestQuote: null,
   merchDateFilter: "upcoming",
   lastCreatedOrderId: "",
+  trackMode: "order_id",
+  activeTrackParams: null,
   restockTarget: null,
   photoUploadOrder: null,
   photoDraftDataUrl: "",
 };
+
+const MY_ORDERS_STORAGE_KEY = "bakedesk_my_order_ids_v1";
+
+function getMyLocalOrderIds() {
+  try {
+    const raw = localStorage.getItem(MY_ORDERS_STORAGE_KEY);
+    const list = JSON.parse(raw || "[]");
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveMyLocalOrderId(orderId) {
+  const list = getMyLocalOrderIds().filter((id) => id !== orderId);
+  list.unshift(orderId);
+  try {
+    localStorage.setItem(MY_ORDERS_STORAGE_KEY, JSON.stringify(list.slice(0, 8)));
+  } catch {
+    // 忽略隐私模式下 localStorage 不可写
+  }
+}
+
+function clearMyLocalOrderIds() {
+  try {
+    localStorage.removeItem(MY_ORDERS_STORAGE_KEY);
+  } catch {
+    // 忽略
+  }
+}
 
 let lidAnimTimer = null;
 let replayTimers = [];
@@ -743,6 +775,7 @@ async function handleCustomerSubmit(e) {
     });
 
     state.lastCreatedOrderId = created.id;
+    saveMyLocalOrderId(created.id);
     $("modalOrderId").textContent = created.id;
     $("modalOrderSummary").innerHTML = `
       <div><strong>定制内容：</strong>${created.size_inch}寸 ${escapeHtml(created.flavor_name)}（${escapeHtml(created.frosting_color_name)}）</div>
@@ -761,47 +794,69 @@ async function handleCustomerSubmit(e) {
   }
 }
 
-// ---------------- 顾客端：淘宝快递式制作进度查询 ----------------
-async function loadTrackSamples() {
-  try {
-    const todayOrders = await apiFetch(`/api/orders?delivery_date=${formatDateOffset(0)}&limit=5`);
-    const tomorrowOrders = await apiFetch(`/api/orders?delivery_date=${formatDateOffset(1)}&limit=3`);
-    const samples = [...todayOrders, ...tomorrowOrders].slice(0, 4);
-    const wrap = $("trackQuickButtons");
-    const items = [];
-    if (state.lastCreatedOrderId) {
-      items.push(`<button type="button" class="chip-btn" data-track-q="${state.lastCreatedOrderId}">✨ 我刚下的单 (${state.lastCreatedOrderId})</button>`);
-    }
-    samples.forEach((o) => {
-      items.push(`<button type="button" class="chip-btn" data-track-q="${escapeHtml(o.id)}">${escapeHtml(o.customer_name)} · ${escapeHtml(o.status_label)}</button>`);
-    });
-    wrap.innerHTML = items.join("");
-    wrap.querySelectorAll("[data-track-q]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        $("inputTrackQuery").value = btn.dataset.trackQ;
-        searchOrderProgress(btn.dataset.trackQ);
-      });
-    });
-  } catch {
-    // 忽略快捷标签加载失败
-  }
-}
-
-async function searchOrderProgress(queryText) {
-  const q = (queryText ?? $("inputTrackQuery").value).trim();
-  const container = $("trackResultContainer");
-  if (!q) {
-    showToast("请输入订单号、昵称或手机后4位", "warn");
+// ---------------- 顾客端：严格隐私隔离的本人制作进度查询 ----------------
+function renderMyLocalOrdersBar() {
+  const ids = getMyLocalOrderIds();
+  const wrap = $("myLocalOrdersWrap");
+  const btns = $("myLocalOrderButtons");
+  if (!ids.length) {
+    wrap.classList.add("hidden");
+    btns.innerHTML = "";
     return;
   }
-  container.innerHTML = `<div class="skeleton-row">正在查询实时制作进度...</div>`;
+  wrap.classList.remove("hidden");
+  btns.innerHTML = ids
+    .map(
+      (id) =>
+        `<button type="button" class="chip-btn" data-my-order-id="${escapeHtml(id)}">🎂 ${escapeHtml(id)}</button>`
+    )
+    .join("");
+  btns.querySelectorAll("[data-my-order-id]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      switchTrackMode("order_id");
+      $("inputTrackOrderId").value = btn.dataset.myOrderId;
+      trackCustomerOrder({ order_id: btn.dataset.myOrderId });
+    });
+  });
+}
+
+function switchTrackMode(mode) {
+  state.trackMode = mode;
+  $("btnTrackModeId").classList.toggle("active", mode === "order_id");
+  $("btnTrackModeVerify").classList.toggle("active", mode === "verify");
+  $("trackModeIdBox").classList.toggle("hidden", mode !== "order_id");
+  $("trackModeVerifyBox").classList.toggle("hidden", mode !== "verify");
+}
+
+async function trackCustomerOrder(paramsObj) {
+  const container = $("trackResultContainer");
+  const urlParams = new URLSearchParams();
+
+  if (paramsObj?.order_id) {
+    urlParams.set("order_id", paramsObj.order_id.trim().toUpperCase());
+  } else if (paramsObj?.customer_name || paramsObj?.phone_tail) {
+    const nm = (paramsObj.customer_name || "").trim();
+    const tail = (paramsObj.phone_tail || "").replace(/\D/g, "");
+    if (!nm || tail.length !== 4) {
+      showToast("请同时填写下单称呼与 4 位手机尾号进行身份核验", "warn");
+      return;
+    }
+    urlParams.set("customer_name", nm);
+    urlParams.set("phone_tail", tail);
+  } else {
+    showToast("请输入完整订单号，或切换为「称呼 + 4位尾号」查询", "warn");
+    return;
+  }
+
+  state.activeTrackParams = paramsObj;
+  container.innerHTML = `<div class="skeleton-row">正在核验凭证并加载你的制作进度...</div>`;
   try {
-    const orders = await apiFetch(`/api/orders?q=${encodeURIComponent(q)}&limit=10`);
+    const orders = await apiFetch(`/api/customer/track?${urlParams.toString()}`);
     if (!orders.length) {
       container.innerHTML = `
         <div class="empty-state">
-          <div class="empty-emoji">🔍</div>
-          <p>未找到与「${escapeHtml(q)}」匹配的定制订单，请核对单号或手机尾号</p>
+          <div class="empty-emoji">🔒</div>
+          <p>未匹配到你的定制订单。请确认输入了<strong>完整专属订单号</strong>，或称呼与 4 位手机尾号完全一致。</p>
         </div>`;
       return;
     }
@@ -1308,7 +1363,14 @@ function switchCustTab(tab) {
   $("tabCustTrack").classList.toggle("active", tab === "track");
   $("custPanelOrder").classList.toggle("active", tab === "order");
   $("custPanelTrack").classList.toggle("active", tab === "track");
-  if (tab === "track") loadTrackSamples();
+  if (tab === "track") {
+    renderMyLocalOrdersBar();
+    const myIds = getMyLocalOrderIds();
+    if (!state.activeTrackParams && myIds.length > 0) {
+      $("inputTrackOrderId").value = myIds[0];
+      trackCustomerOrder({ order_id: myIds[0] });
+    }
+  }
 }
 
 function switchMerchTab(tab) {
@@ -1343,9 +1405,8 @@ async function syncAllData(silent = false) {
       if (state.merchTab === "inventory") await loadMerchantInventory();
       if (state.merchTab === "brief") await loadMerchantBrief();
     } else if (state.custTab === "track") {
-      await loadTrackSamples();
-      const curQ = $("inputTrackQuery").value.trim();
-      if (curQ) await searchOrderProgress(curQ);
+      renderMyLocalOrdersBar();
+      if (state.activeTrackParams) await trackCustomerOrder(state.activeTrackParams);
     }
     if (!silent) showToast("已同步最新数据库状态（含 MCP 变更）", "success");
   } catch (err) {
@@ -1640,6 +1701,14 @@ async function bootstrap() {
     };
     state.isPeeking = false;
     state.lastCreatedOrderId = "";
+    state.activeTrackParams = null;
+    clearMyLocalOrderIds();
+    renderMyLocalOrdersBar();
+    $("trackResultContainer").innerHTML = `
+      <div class="empty-state">
+        <div class="empty-emoji">🎂</div>
+        <p>提交定制单后将自动显示你的专属制作进度；或使用上方凭证查询你的私信定制单</p>
+      </div>`;
     $("diyCakeSvg").classList.remove("lid-open", "lid-bounce");
     $("cakeFillingLayer").innerHTML = "";
     ["addonFruitLayer", "addonMacaronLayer", "addonCrownLayer", "addonCandleLayer", "addonRibbonLayer"].forEach(
@@ -1699,16 +1768,36 @@ async function bootstrap() {
   $("btnModalTrackNow").addEventListener("click", () => {
     $("orderSuccessModal").classList.add("hidden");
     switchCustTab("track");
-    $("inputTrackQuery").value = state.lastCreatedOrderId;
-    searchOrderProgress(state.lastCreatedOrderId);
+    switchTrackMode("order_id");
+    $("inputTrackOrderId").value = state.lastCreatedOrderId;
+    trackCustomerOrder({ order_id: state.lastCreatedOrderId });
   });
 
-  // 进度查询
-  $("btnTrackSearch").addEventListener("click", () => searchOrderProgress());
-  $("inputTrackQuery").addEventListener("keydown", (e) => {
+  // 顾客端本人进度查询（完整单号 / 称呼+4位尾号双模式）
+  $("btnTrackModeId").addEventListener("click", () => switchTrackMode("order_id"));
+  $("btnTrackModeVerify").addEventListener("click", () => switchTrackMode("verify"));
+  $("btnTrackSearchId").addEventListener("click", () => {
+    trackCustomerOrder({ order_id: $("inputTrackOrderId").value });
+  });
+  $("inputTrackOrderId").addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
-      searchOrderProgress();
+      trackCustomerOrder({ order_id: $("inputTrackOrderId").value });
+    }
+  });
+  $("btnTrackSearchVerify").addEventListener("click", () => {
+    trackCustomerOrder({
+      customer_name: $("inputTrackName").value,
+      phone_tail: $("inputTrackTail").value,
+    });
+  });
+  $("inputTrackTail").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      trackCustomerOrder({
+        customer_name: $("inputTrackName").value,
+        phone_tail: $("inputTrackTail").value,
+      });
     }
   });
 
@@ -1806,7 +1895,7 @@ async function bootstrap() {
     updateFrostingVisuals();
     updateCakePlaqueAndHeader();
     await syncAllData(true);
-    await loadTrackSamples();
+    renderMyLocalOrdersBar();
   } catch (err) {
     showToast(`初始化失败：${err.message}`, "error");
   }

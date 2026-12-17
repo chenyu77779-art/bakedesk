@@ -119,6 +119,25 @@ def test_full_web_api_and_photo_checkin(tmp_path, monkeypatch):
     assert detail["finished_photo_url"].startswith("/uploads/")
     assert any("成品出炉打卡" in ev["title"] for ev in detail["events"])
 
+    # 5. 验证顾客端查单隐私隔离：模糊查不到他人，必须完整单号或称呼+4位尾号精确核验
+    bad_track = client.get("/api/customer/track?customer_name=林小桃")
+    assert bad_track.status_code == 400
+
+    wrong_tail = client.get("/api/customer/track?customer_name=林小桃&phone_tail=9999")
+    assert wrong_tail.status_code == 200
+    assert wrong_tail.json() == []
+
+    ok_by_id = client.get(f"/api/customer/track?order_id={oid}")
+    assert ok_by_id.status_code == 200
+    assert len(ok_by_id.json()) == 1
+    assert ok_by_id.json()[0]["id"] == oid
+    assert "bom" not in ok_by_id.json()[0]
+
+    ok_by_pair = client.get("/api/customer/track?customer_name=林小桃&phone_tail=7788")
+    assert ok_by_pair.status_code == 200
+    assert len(ok_by_pair.json()) == 1
+    assert ok_by_pair.json()[0]["id"] == oid
+
     # 验证文件真实写入临时目录
     saved_name = detail["finished_photo_url"].split("/")[-1]
     saved_path = uploads_dir / saved_name

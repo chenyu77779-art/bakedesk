@@ -36,6 +36,7 @@ from .service import (
     get_order_detail,
     list_orders,
     restock_ingredient,
+    track_customer_orders,
     update_order_status,
 )
 
@@ -169,6 +170,23 @@ def api_check_capacity_stock(payload: QuoteRequest, delivery_date: str = Query(.
             size_inch=payload.size_inch,
             flavor_code=payload.flavor_code,
             addons=payload.addons,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/customer/track")
+def api_customer_track(
+    order_id: str = Query(default="", description="完整专属订单号（精确匹配）"),
+    customer_name: str = Query(default="", description="下单称呼（需与4位尾号同时匹配）"),
+    phone_tail: str = Query(default="", description="4位手机尾号"),
+) -> list[dict[str, Any]]:
+    """顾客端专用隐私隔离查单接口，严禁模糊遍历他人订单。"""
+    try:
+        return track_customer_orders(
+            order_id=order_id,
+            customer_name=customer_name,
+            phone_tail=phone_tail,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

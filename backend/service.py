@@ -550,6 +550,80 @@ def get_order_detail(order_id: str, db_path: Path | str | None = None) -> dict[s
     return _row_to_order_dict(row, events=events)
 
 
+def _strip_merchant_private_fields(order: dict[str, Any]) -> dict[str, Any]:
+    """裁剪商家内部字段，确保顾客端查单仅暴露本人可见的进度与定制信息。"""
+    allowed_keys = (
+        "id",
+        "customer_name",
+        "delivery_date",
+        "delivery_slot",
+        "delivery_type",
+        "delivery_type_name",
+        "delivery_address",
+        "size_inch",
+        "size_label",
+        "flavor_code",
+        "flavor_name",
+        "frosting_color",
+        "frosting_color_name",
+        "frosting_hex",
+        "addons",
+        "addon_names",
+        "card_text",
+        "allergies",
+        "total_price",
+        "deposit_paid",
+        "status",
+        "status_label",
+        "status_desc",
+        "finished_photo_url",
+        "created_at",
+        "updated_at",
+        "events",
+    )
+    return {k: order[k] for k in allowed_keys if k in order}
+
+
+def track_customer_orders(
+    order_id: str = "",
+    customer_name: str = "",
+    phone_tail: str = "",
+    db_path: Path | str | None = None,
+) -> list[dict[str, Any]]:
+    """顾客端专用隐私隔离查单：仅允许凭精确单号，或【本人称呼 + 4位手机尾号】双要素查询本人订单。"""
+    oid = order_id.strip().upper()
+    name = customer_name.strip()
+    tail = "".join(ch for ch in phone_tail if ch.isdigit())
+
+    if not oid and not (name and len(tail) == 4):
+        raise ValueError("请输入完整订单号，或同时输入本人称呼与 4 位手机尾号以核验身份")
+
+    init_db(db_path)
+    with db_session(db_path) as conn:
+        if oid:
+            rows = conn.execute("SELECT * FROM orders WHERE id = ?", (oid,)).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT * FROM orders
+                WHERE customer_name = ? AND customer_phone_tail = ?
+                ORDER BY created_at DESC LIMIT 10
+                """,
+                (name, tail),
+            ).fetchall()
+
+        results: list[dict[str, Any]] = []
+        for r in rows:
+            ev_rows = conn.execute(
+                "SELECT * FROM order_events WHERE order_id = ? ORDER BY id ASC",
+                (r["id"],),
+            ).fetchall()
+            full_order = _row_to_order_dict(r, events=[dict(e) for e in ev_rows])
+            results.append(_strip_merchant_private_fields(full_order))
+
+    return results
+
+
 def list_orders(
     delivery_date: str | None = None,
     status: str | None = None,
