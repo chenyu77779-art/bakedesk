@@ -92,6 +92,7 @@ def test_full_web_api_and_photo_checkin(tmp_path, monkeypatch):
             "addons": ["ribbon_bow", "crown_topper"],
             "card_text": "小桃20岁闪闪发光",
             "allergies": "少糖",
+            "reference_image_data_url": f"data:image/png;base64,{TINY_PNG_B64}",
             "source": "web_customer",
         },
     )
@@ -101,6 +102,7 @@ def test_full_web_api_and_photo_checkin(tmp_path, monkeypatch):
     assert created["total_price"] == 215.0
     assert created["sponge_code"] == "jasmine_tea"
     assert created["fillings"] == ["matcha_ganache", "oreo_valrhona"]
+    assert created["reference_photo_url"].startswith("/uploads/REF_")
 
     # 3. 商家推进至备料（自动扣料）再至待交付，并上传成品打卡照
     p1 = client.patch(f"/api/orders/{oid}/status", json={"status": "prepping", "operator": "店主手动"})

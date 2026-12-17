@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>焙单助手 BakeDesk · 校园私房定制蛋糕点单与排单台账</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎂</text></svg>" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261217v4" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261217v5" />
 </head>
 <body>
   <!-- 顶部导航栏：品牌 + 双视角一键切换 + 实时同步 -->
@@ -57,10 +57,9 @@
               <button id="tabCustOrder" class="sub-tab active" data-cust-tab="order">✨ DIY 定制下单</button>
               <button id="tabCustTrack" class="sub-tab" data-cust-tab="track">📦 我的进度</button>
             </div>
-            <!-- 手机端专用快捷唤起中央蛋糕舞台 & 动效弹窗开关 -->
+            <!-- 手机端保留纯净「🎂 看蛋糕」主动预览按钮（已移除自动弹窗动效干扰） -->
             <div class="mobile-stage-controls">
-              <button type="button" id="btnToggleAutoPopup" class="mini-pill-toggle active" title="每次选料自动在屏幕中央展示制作动画">🎬 动效:开</button>
-              <button type="button" id="btnOpenMobileStage" class="mini-cake-fab" title="随时打开屏幕中央沉浸式查看你的蛋糕">🎂 看蛋糕</button>
+              <button type="button" id="btnOpenMobileStage" class="mini-cake-fab" title="随时打开查看当前蛋糕搭配预览">🎂 看蛋糕</button>
             </div>
           </div>
         </div>
@@ -78,19 +77,17 @@
                     <div class="diy-live-spec" id="diyLiveSpec">6寸常规 · 日式原味戚风胚</div>
                   </div>
                   <div class="diy-stage-btns">
-                    <button type="button" id="btnReplayCraft" class="peek-btn gold-btn" title="一键重播从毛坯到成品的完整制作大片">✨ 重播</button>
-                    <button type="button" id="btnPeekFilling" class="peek-btn" title="褪去奶油外衣欣赏切面秀">🔪 切面</button>
+                    <button type="button" id="btnPeekFilling" class="peek-btn" title="褪去奶油外衣查看内部夹心切面">🔪 切面</button>
                   </div>
                 </div>
 
                 <!-- 忌口安心贴纸 / 过敏冲突浮条 -->
                 <div id="diyAllergyRibbon" class="diy-allergy-ribbon hidden"></div>
 
-                <!-- 纯 SVG 可动画 DIY 蛋糕舞台（支持 3胚2夹心 ↔ 4胚3夹心韩式加高动态长高！） -->
+                <!-- 纯净静态实时蛋糕预览图（支持 3胚2夹心 / 4胚3夹心韩式加高与切面透视） -->
                 <div class="cake-viewport" id="cakeViewport">
-                  <div id="sparkleLayer" class="sparkle-layer" aria-hidden="true"></div>
                   <div class="atelier-watermark" aria-hidden="true">PATISSERIE ATELIER · HANDCRAFTED</div>
-                  <div class="cake-action-caption" id="cakeActionCaption">松软现烤毛坯胚就位，选夹心亲手塞进去吧 ✨</div>
+                  <div class="cake-action-caption" id="cakeActionCaption">实时效果预览 · 随选随更新</div>
                   <svg id="diyCakeSvg" class="cake-svg size-6" viewBox="0 0 320 296" xmlns="http://www.w3.org/2000/svg" aria-label="DIY定制蛋糕实时预览">
                     <defs>
                       <radialGradient id="stageGlow" cx="50%" cy="48%" r="52%">
@@ -206,12 +203,11 @@
                   </svg>
                 </div>
 
-                <!-- 手机中央聚光弹层专属操作条（停留欣赏 / 自动收起进度条 / 继续挑选） -->
+                <!-- 手机端主动点开「🎂 看蛋糕」弹窗关闭条 -->
                 <div class="spotlight-footer" id="spotlightFooter">
-                  <div class="spotlight-timer-track"><div id="spotlightTimerBar" class="spotlight-timer-bar"></div></div>
                   <div class="spotlight-footer-btns">
-                    <button type="button" id="btnPinSpotlight" class="ghost-btn" style="padding:6px 11px;font-size:12px;">📌 留着欣赏</button>
-                    <button type="button" id="btnCloseSpotlight" class="primary-cta" style="padding:7px 15px;font-size:12.5px;">继续挑选 →</button>
+                    <span class="muted-text" style="font-size:12px;">点击空白处或右侧按钮返回点单</span>
+                    <button type="button" id="btnCloseSpotlight" class="primary-cta" style="padding:7px 16px;font-size:12.5px;">返回继续挑选</button>
                   </div>
                 </div>
 
@@ -261,7 +257,7 @@
                 </button>
                 <button type="button" class="side-nav-btn" data-diy-sec="notes">
                   <span class="side-ico">✍️</span>
-                  <span class="side-txt">写字忌口</span>
+                  <span class="side-txt">写字参考图</span>
                   <span class="side-meta" id="navMetaNotes">可选</span>
                 </button>
                 <button type="button" class="side-nav-btn" data-diy-sec="checkout">
@@ -362,17 +358,22 @@
                   </div>
                 </div>
 
-                <!-- 分区 5：贺卡写字与忌口标注 -->
+                <!-- 分区 5：贺卡写字（含不土味灵感库）、忌口与顾客参考样式图（网图）上传 -->
                 <div class="diy-sec-panel" data-sec-panel="notes">
                   <div class="form-card compact-card">
                     <div class="form-card-head">
-                      <h3>✍️ 贺卡写字与高危忌口</h3>
-                      <span class="hint-pill">实时上牌 · 过敏冲突硬拦截</span>
+                      <h3>✍️ 写字、忌口与参考样式图</h3>
+                      <span class="hint-pill">可传心仪网图给店主照着做</span>
                     </div>
 
                     <div class="sub-field-group" style="margin-top:0;">
-                      <label class="field-label" for="inputCardText">蛋糕巧克力牌写字（实时显示在蛋糕正面）</label>
+                      <label class="field-label" for="inputCardText">蛋糕巧克力牌写字（词穷可点下方灵感句）</label>
                       <input id="inputCardText" type="text" class="text-input" placeholder="例如：小雨20岁快乐" maxlength="24" />
+                      <div class="quick-chips">
+                        <button type="button" class="chip-btn" data-inspire-cat="bestie">🎂 闺蜜高级感</button>
+                        <button type="button" class="chip-btn" data-inspire-cat="love">💘 恋爱仪式感</button>
+                        <button type="button" class="chip-btn" data-inspire-cat="grad">🎓 毕业/上岸</button>
+                      </div>
                     </div>
 
                     <div class="sub-field-group">
@@ -387,9 +388,31 @@
                       </div>
                     </div>
 
+                    <!-- 顾客上传心仪网图/参考样式图模块 -->
                     <div class="sub-field-group">
-                      <label class="field-label" for="inputNotes">造型 / 色系补充备注</label>
-                      <input id="inputNotes" type="text" class="text-input" placeholder="如：希望奶油偏淡粉温柔风，带手绘小花" maxlength="100" />
+                      <label class="field-label">🖼️ 上传参考样式图 / 网图（可选 · 店主照着抹面造型）</label>
+                      <input id="inputRefPhotoFile" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+                      <div id="refPhotoUploadBox" class="ref-upload-box">
+                        <div id="refPhotoEmpty" class="ref-upload-empty">
+                          <button type="button" id="btnPickRefPhoto" class="secondary-cta">🖼️ 从相册上传参考样式图</button>
+                          <span class="muted-text" style="font-size:11.5px;">支持小红书/网图截图，自动压缩不卡顿</span>
+                        </div>
+                        <div id="refPhotoPreviewWrap" class="ref-upload-preview hidden">
+                          <img id="refPhotoPreviewImg" src="" alt="顾客参考样式图" />
+                          <div class="ref-upload-actions">
+                            <span class="muted-text" style="font-size:12px;">已附带参考样式图，下单后店主可直接查看</span>
+                            <div style="display:flex;gap:6px;">
+                              <button type="button" id="btnChangeRefPhoto" class="ghost-btn" style="padding:4px 9px;font-size:12px;">换一张</button>
+                              <button type="button" id="btnClearRefPhoto" class="cancel-mini-btn">移除</button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="sub-field-group">
+                      <label class="field-label" for="inputNotes">造型 / 还原度说明</label>
+                      <input id="inputNotes" type="text" class="text-input" placeholder="如：参考网图配色即可 / 希望蝴蝶结放右侧" maxlength="100" />
                     </div>
 
                     <div class="sec-next-row">
@@ -403,7 +426,7 @@
                   <div class="form-card compact-card">
                     <div class="form-card-head">
                       <h3>📅 取货 / 配送日期与称呼</h3>
-                      <span class="hint-pill">每日限量 5.0 产能点 · 防爆单</span>
+                      <span class="hint-pill">每日限量手作 · 约满即止</span>
                     </div>
                     <div id="calendarGrid" class="calendar-grid">
                       <div class="skeleton-row">正在加载未来 7 天档期余量...</div>
@@ -492,17 +515,17 @@
 
     <!-- ==================== 视角二：商家工作台（排单 + 存货补料预警） ==================== -->
     <section id="viewMerchant" class="view-section">
-      <!-- 顶部 4 张经营指标卡 -->
+      <!-- 顶部 4 张通俗经营指标卡（去书面化，直观显示已接几单、还能接几个） -->
       <div class="kpi-grid" id="merchantKpiGrid">
         <div class="kpi-card">
-          <div class="kpi-label">今日产能负荷</div>
-          <div class="kpi-value" id="kpiTodayCap">-- / 5.0</div>
+          <div class="kpi-label">今日档期进度</div>
+          <div class="kpi-value" id="kpiTodayCap">已接 -- 单</div>
           <div class="progress-bar"><div class="progress-fill" id="kpiTodayCapBar" style="width:0%"></div></div>
-          <div class="kpi-sub" id="kpiTodayOrders">今日有效 -- 单</div>
+          <div class="kpi-sub" id="kpiTodayOrders">加载中...</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">明日排单压力</div>
-          <div class="kpi-value" id="kpiTomorrowCap">-- / 5.0</div>
+          <div class="kpi-label">明日预约档期</div>
+          <div class="kpi-value" id="kpiTomorrowCap">已约 -- 单</div>
           <div class="progress-bar"><div class="progress-fill" id="kpiTomorrowCapBar" style="width:0%"></div></div>
           <div class="kpi-sub" id="kpiTomorrowStatus">加载中...</div>
         </div>
@@ -533,15 +556,15 @@
         </button>
       </div>
 
-      <!-- 商家子页 1：排单台账与状态推进 -->
+      <!-- 商家子页 1：聚焦式按时段排单台账（默认只看今日待做，信息降噪、细节折叠） -->
       <div id="merchPanelOrders" class="merch-panel active">
         <div class="filter-bar">
           <div class="filter-chips" id="merchDateFilters">
-            <button type="button" class="filter-chip active" data-date-filter="upcoming">近期活跃</button>
-            <button type="button" class="filter-chip" data-date-filter="today">今天</button>
-            <button type="button" class="filter-chip" data-date-filter="tomorrow">明天</button>
-            <button type="button" class="filter-chip" data-date-filter="day2">后天</button>
-            <button type="button" class="filter-chip" data-date-filter="all">全部历史</button>
+            <button type="button" class="filter-chip active" data-date-filter="today_todo">🔥 今日待做</button>
+            <button type="button" class="filter-chip" data-date-filter="tomorrow">📅 明日排单</button>
+            <button type="button" class="filter-chip" data-date-filter="later">🗓️ 后天及以后</button>
+            <button type="button" class="filter-chip" data-date-filter="allergy">🚨 全部忌口单</button>
+            <button type="button" class="filter-chip" data-date-filter="done">📜 已完成</button>
           </div>
           <div class="filter-right">
             <select id="selectMerchStatus" class="select-input" aria-label="按状态筛选">
@@ -553,16 +576,15 @@
               <option value="completed">已送达完成</option>
               <option value="cancelled">已取消</option>
             </select>
-            <label class="toggle-check">
-              <input type="checkbox" id="chkAllergyOnly" />
-              <span>仅看忌口红标</span>
-            </label>
             <input id="inputMerchSearch" type="text" class="text-input compact" placeholder="搜单号/昵称/忌口" />
           </div>
         </div>
 
-        <div id="merchOrderList" class="merch-order-list">
-          <div class="skeleton-row">正在加载排单台账...</div>
+        <!-- 后厨防出错速览条（当前视图下待核对的贺卡写字与忌口提醒） -->
+        <div id="kitchenFocusStrip" class="kitchen-focus-strip hidden"></div>
+
+        <div id="merchOrderList" class="merch-grouped-list">
+          <div class="skeleton-row">正在加载今日待做工单...</div>
         </div>
       </div>
 
@@ -640,6 +662,7 @@
       </div>
       <div id="modalOrderSummary" class="modal-summary"></div>
       <div class="modal-actions">
+        <button type="button" id="btnModalCopyReceipt" class="secondary-cta full">📋 一键复制专属订单凭证（发微信存底）</button>
         <button type="button" id="btnModalTrackNow" class="primary-cta full">📦 立即查看制作进度</button>
         <button type="button" id="btnModalClose" class="ghost-btn full">继续浏览</button>
       </div>
@@ -699,6 +722,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261217v4"></script>
+  <script src="/static/app.js?v=20261217v5"></script>
 </body>
 </html>

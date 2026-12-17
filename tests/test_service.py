@@ -117,7 +117,7 @@ def test_overbooking_capacity_blocked(demo_db):
     assert cap6["used_points"] == 4.5
     assert cap6["can_accept"] is False
 
-    with pytest.raises(ValueError, match="防爆单拦截"):
+    with pytest.raises(ValueError, match="档期已满拦截"):
         create_order(
             customer_name="王同学",
             delivery_date=busy_day,

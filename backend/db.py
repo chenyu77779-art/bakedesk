@@ -91,6 +91,7 @@ CREATE TABLE IF NOT EXISTS orders (
     deposit_paid REAL NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'accepted',
     stock_deducted INTEGER NOT NULL DEFAULT 0,
+    reference_photo_url TEXT NOT NULL DEFAULT '',
     finished_photo_url TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
@@ -136,6 +137,8 @@ def init_db(db_path: Path | str | None = None) -> Path:
             conn.execute("ALTER TABLE orders ADD COLUMN frosting_color TEXT NOT NULL DEFAULT 'ivory'")
         if "finished_photo_url" not in cols:
             conn.execute("ALTER TABLE orders ADD COLUMN finished_photo_url TEXT NOT NULL DEFAULT ''")
+        if "reference_photo_url" not in cols:
+            conn.execute("ALTER TABLE orders ADD COLUMN reference_photo_url TEXT NOT NULL DEFAULT ''")
         if "sponge_code" not in cols:
             conn.execute("ALTER TABLE orders ADD COLUMN sponge_code TEXT NOT NULL DEFAULT 'original'")
         if "sponge_name" not in cols:

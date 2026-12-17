@@ -407,13 +407,22 @@ def check_daily_capacity(
 
     if remaining_points <= 0:
         load_level = "full"
-        load_label = "已满载（暂停接单）"
+        load_label = "已约满"
     elif usage_ratio >= 0.8:
         load_level = "tight"
-        load_label = "档期紧张（即将满载）"
+        load_label = "快约满"
     else:
         load_level = "available"
-        load_label = "档期充足"
+        load_label = "可约"
+
+    # 通俗换算：按标准 6 寸常规款折算“还能接几个”
+    approx_6inch_left = int(math.floor(remaining_points + 1e-9))
+    if remaining_points <= 0:
+        human_slot_hint = "今日已约满"
+    elif remaining_points < 1.0:
+        human_slot_hint = "仅余 4 寸迷你空位"
+    else:
+        human_slot_hint = f"还可接约 {approx_6inch_left} 个6寸"
 
     result: dict[str, Any] = {
         "date": delivery_date,
@@ -422,8 +431,10 @@ def check_daily_capacity(
         "max_points": max_points,
         "remaining_points": remaining_points,
         "usage_ratio": usage_ratio,
+        "load_percent": min(100, int(round(usage_ratio * 100))),
         "load_level": load_level,
         "load_label": load_label,
+        "human_slot_hint": human_slot_hint,
         "note": cap_note,
         "slot_counts": slot_counts,
     }
@@ -437,11 +448,12 @@ def check_daily_capacity(
         result["requested_size_inch"] = size_inch
         result["requested_capacity_cost"] = needed
         result["can_accept"] = can_accept
-        result["reason"] = (
-            f"可以接单：下单后产能为 {round(used_points + needed, 2)}/{max_points} 点。"
-            if can_accept
-            else f"防爆单拦截：{delivery_date} 仅剩 {remaining_points} 产能点，无法承接 {size_inch} 寸蛋糕（需 {needed} 点），建议改约其他日期或改选更小尺寸。"
-        )
+        if can_accept:
+            result["reason"] = f"当天档期可约，预计接单负荷 {min(100, int(round(((used_points + needed) / max_points) * 100)))}%。"
+        elif remaining_points >= 0.5:
+            result["reason"] = f"档期已满拦截：{delivery_date} 当天快约满啦，目前仅余 4 寸迷你款空位，建议换一天或改选 4 寸哦～"
+        else:
+            result["reason"] = f"档期已满拦截：{delivery_date} 当天手作档期已约满，请换其他可约日期哦～"
 
     return result
 
@@ -653,6 +665,7 @@ def create_order(
     frosting_color: str = "ivory",
     card_text: str = "",
     allergies: str = "",
+    reference_photo_url: str = "",
     customer_phone_tail: str = "0000",
     source: str = "web_customer",
     notes: str = "",
@@ -726,8 +739,8 @@ def create_order(
                 flavor_code, flavor_name, frosting_color, addons_json,
                 card_text, allergies, has_allergy_alert,
                 capacity_cost, total_price, deposit_paid,
-                status, stock_deducted, finished_photo_url, notes, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'accepted', 0, '', ?, ?, ?)
+                status, stock_deducted, reference_photo_url, finished_photo_url, notes, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'accepted', 0, ?, '', ?, ?, ?)
             """,
             (
                 order_id,
@@ -755,6 +768,7 @@ def create_order(
                 quote["capacity_cost"],
                 quote["total_price"],
                 deposit,
+                reference_photo_url.strip(),
                 notes.strip(),
                 ts,
                 ts,
@@ -835,6 +849,7 @@ def _strip_merchant_private_fields(order: dict[str, Any]) -> dict[str, Any]:
         "status",
         "status_label",
         "status_desc",
+        "reference_photo_url",
         "finished_photo_url",
         "created_at",
         "updated_at",

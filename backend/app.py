@@ -110,6 +110,7 @@ class CreateOrderRequest(BaseModel):
     addons: list[str] = Field(default_factory=list)
     card_text: str = Field(default="", max_length=60)
     allergies: str = Field(default="", max_length=100)
+    reference_image_data_url: str = Field(default="", description="顾客可选上传的参考样式图 Base64 DataURL")
     notes: str = Field(default="", max_length=200)
     source: str = Field(default="web_customer")
 
@@ -249,8 +250,32 @@ def api_order_detail(order_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+def _save_base64_image(image_data_url: str, prefix: str) -> str:
+    """校验并落盘前端压缩的 Base64 DataURL 图片到 data/uploads/，返回相对 URL。"""
+    match = re.match(r"^data:image/(png|jpeg|jpg|webp);base64,(.+)$", image_data_url.strip(), re.DOTALL)
+    if not match:
+        raise HTTPException(status_code=400, detail="仅支持 PNG / JPG / WebP 格式图片")
+    ext = "jpg" if match.group(1) in ("jpeg", "jpg") else match.group(1)
+    try:
+        raw_bytes = base64.b64decode(match.group(2), validate=True)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="图片编码解析失败") from exc
+    if len(raw_bytes) > 3 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="图片体积超过 3MB，请压缩后上传")
+
+    safe_prefix = re.sub(r"[^A-Za-z0-9_-]", "", prefix)
+    ts_tag = datetime.now().strftime("%Y%m%d%H%M%S%f")[:18]
+    filename = f"{safe_prefix}_{ts_tag}.{ext}"
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    (UPLOADS_DIR / filename).write_bytes(raw_bytes)
+    return f"/uploads/{filename}"
+
+
 @app.post("/api/orders", status_code=201)
 def api_create_order(payload: CreateOrderRequest) -> dict[str, Any]:
+    ref_photo_url = ""
+    if payload.reference_image_data_url.strip():
+        ref_photo_url = _save_base64_image(payload.reference_image_data_url, f"REF_{payload.delivery_date}")
     try:
         return create_order(
             customer_name=payload.customer_name,
@@ -270,6 +295,7 @@ def api_create_order(payload: CreateOrderRequest) -> dict[str, Any]:
             addons=payload.addons,
             card_text=payload.card_text,
             allergies=payload.allergies,
+            reference_photo_url=ref_photo_url,
             notes=payload.notes,
             source=payload.source,
         )
@@ -295,25 +321,7 @@ def api_update_order_status(order_id: str, payload: UpdateStatusRequest) -> dict
 @app.post("/api/orders/{order_id}/photo")
 def api_upload_order_photo(order_id: str, payload: UploadPhotoRequest) -> dict[str, Any]:
     """接收商家上传的成品拍照打卡图（Base64 DataURL），校验格式落盘至 data/uploads/ 并写入订单。"""
-    match = re.match(r"^data:image/(png|jpeg|jpg|webp);base64,(.+)$", payload.image_data_url.strip(), re.DOTALL)
-    if not match:
-        raise HTTPException(status_code=400, detail="仅支持 PNG / JPG / WebP 格式图片")
-    ext = "jpg" if match.group(1) in ("jpeg", "jpg") else match.group(1)
-    try:
-        raw_bytes = base64.b64decode(match.group(2), validate=True)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail="图片编码解析失败") from exc
-
-    if len(raw_bytes) > 3 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="图片体积超过 3MB，请压缩后上传")
-
-    safe_id = re.sub(r"[^A-Za-z0-9_-]", "", order_id.strip().upper())
-    ts_tag = datetime.now().strftime("%Y%m%d%H%M%S")
-    filename = f"{safe_id}_{ts_tag}.{ext}"
-    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
-    (UPLOADS_DIR / filename).write_bytes(raw_bytes)
-
-    photo_url = f"/uploads/{filename}"
+    photo_url = _save_base64_image(payload.image_data_url, order_id.strip().upper())
     try:
         return attach_order_photo(order_id=order_id, photo_url=photo_url, note=payload.note)
     except KeyError as exc:
