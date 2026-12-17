@@ -1,7 +1,7 @@
-"""焙单助手（BakeDesk）核心确定性业务引擎。
+"""焙单助手（BakeDesk Atelier）核心确定性业务引擎。
 
-供 FastAPI Web 后端与本地 stdio MCP 服务共用，确保双入口采用完全一致的
-算价公式、防爆单产能红线、BOM 原料折算与状态机逻辑（零算术幻觉）。
+支持 4 款现烤戚风胚 + 16 款自由双层夹心（含按尺寸阶梯加价）+ 6 款大众零踩雷热门特调，
+供 FastAPI Web 后端与本地 stdio MCP 服务共用，确保零算术幻觉。
 """
 
 from __future__ import annotations
@@ -19,21 +19,32 @@ from .config import (
     DELIVERY_RULES,
     DELIVERY_SLOTS,
     DEPOSIT_RATE,
-    FLAVOR_RULES,
+    FILLING_RULES,
     FROSTING_COLORS,
     ORDER_STATUS_FLOW,
     ORDER_STATUS_MAP,
+    PRESET_COMBOS,
+    PRESET_COMBO_MAP,
     SIZE_RULES,
+    SPONGE_RULES,
     STOCK_DEDUCTED_STATUSES,
 )
 from .db import db_session, init_db, now_str
 
-# 常见坚果过敏关键词（用于与含坚果口味做安全交叉校验）
-NUT_ALLERGY_KEYWORDS = ("坚果", "开心果", "杏仁", "核桃", "花生", "榛子", "腰果", "巴旦木")
+# 各类高危过敏原关键词映射（用于与 16 款自由夹心逐层做安全交叉拦截）
+ALLERGEN_KEYWORD_RULES: dict[str, tuple[str, ...]] = {
+    "nuts": ("坚果", "榛子", "开心果", "杏仁", "核桃", "花生", "腰果", "巴旦木"),
+    "mango": ("芒果",),
+    "strawberry": ("草莓",),
+    "durian": ("榴莲",),
+    "peach": ("黄桃", "桃子", "桃过敏"),
+    "matcha": ("抹茶", "茶过敏", "咖啡因"),
+    "pork_floss": ("肉松", "素食", "不吃肉", "清真"),
+}
 
 
 def get_catalog() -> dict[str, Any]:
-    """返回前端与智能体可用的标准菜单、尺寸、加料、交付规则与状态流定义。"""
+    """返回前端与智能体可用的标准尺寸、4款戚风胚、16款夹心、6款热门特调与配件规则。"""
     return {
         "sizes": [
             {
@@ -44,17 +55,33 @@ def get_catalog() -> dict[str, Any]:
             }
             for k, v in SIZE_RULES.items()
         ],
-        "flavors": [
+        "sponges": [
             {
                 "code": k,
                 "name": v["name"],
-                "tag": v.get("tag", ""),
                 "extra_price": v["extra_price"],
                 "desc": v["desc"],
+                "hex_top": v["hex_top"],
+                "hex_side_a": v["hex_side_a"],
+                "hex_side_b": v["hex_side_b"],
+                "stroke": v["stroke"],
+                "speckle": v["speckle"],
+            }
+            for k, v in SPONGE_RULES.items()
+        ],
+        "fillings": [
+            {
+                "code": k,
+                "name": v["name"],
+                "category": v["category"],
+                "desc": v["desc"],
+                "extra_by_size": v["extra_by_size"],
+                "color": v["color"],
                 "contains_nuts": bool(v.get("contains_nuts", False)),
             }
-            for k, v in FLAVOR_RULES.items()
+            for k, v in FILLING_RULES.items()
         ],
+        "presets": list(PRESET_COMBOS),
         "frosting_colors": [
             {
                 "code": k,
@@ -66,11 +93,7 @@ def get_catalog() -> dict[str, Any]:
             for k, v in FROSTING_COLORS.items()
         ],
         "addons": [
-            {
-                "code": k,
-                "name": v["name"],
-                "price": v["price"],
-            }
+            {"code": k, "name": v["name"], "price": v["price"]}
             for k, v in ADDON_RULES.items()
         ],
         "delivery_types": [
@@ -83,19 +106,63 @@ def get_catalog() -> dict[str, Any]:
 
 
 def _validate_date_str(date_str: str) -> date:
-    """校验 YYYY-MM-DD 日期字符串并返回 date 对象。"""
     try:
         return date.fromisoformat(date_str)
     except ValueError as exc:
         raise ValueError(f"无效日期格式：{date_str}，请使用 YYYY-MM-DD 格式") from exc
 
 
-def calculate_recipe_bom(size_inch: int, flavor_code: str, addons: list[str] | None = None) -> dict[str, float]:
-    """按配置表精确折算单个定制蛋糕所需的原料清单（BOM）。"""
+def resolve_cake_recipe(
+    sponge_code: str | None = None,
+    fillings: list[str] | None = None,
+    preset_code: str | None = None,
+) -> tuple[str, list[str], str]:
+    """解析并校验蛋糕胚与双层自由夹心，返回 (sponge_code, fillings_list, 可读组合摘要)。"""
+    sp = (sponge_code or "").strip()
+    fl = [f.strip() for f in (fillings or []) if f and str(f).strip()]
+
+    if preset_code and preset_code.strip() in PRESET_COMBO_MAP:
+        preset = PRESET_COMBO_MAP[preset_code.strip()]
+        if not sp:
+            sp = preset["sponge_code"]
+        if not fl:
+            fl = list(preset["fillings"])
+
+    if not sp:
+        sp = "original"
+    if sp not in SPONGE_RULES:
+        raise ValueError(f"不支持的蛋糕胚编码：{sp}，可选：{' / '.join(SPONGE_RULES.keys())}")
+
+    if not fl:
+        raise ValueError("请至少选择 1 层夹心（最多可选 2 层自由搭配）")
+    if len(fl) > 2:
+        raise ValueError("每个蛋糕为两层夹心，最多选择 2 层夹心哦")
+
+    for code in fl:
+        if code not in FILLING_RULES:
+            raise ValueError(f"不支持的夹心编码：{code}")
+
+    sp_name = SPONGE_RULES[sp]["name"]
+    fl_names = [FILLING_RULES[c]["name"] for c in fl]
+    if len(fl) == 2 and fl[0] == fl[1]:
+        filling_summary = f"双层{fl_names[0]}"
+    else:
+        filling_summary = " + ".join(fl_names)
+    display_name = f"{sp_name} · {filling_summary}"
+    return sp, fl, display_name
+
+
+def calculate_recipe_bom(
+    size_inch: int,
+    sponge_code: str = "original",
+    fillings: list[str] | None = None,
+    addons: list[str] | None = None,
+    preset_code: str | None = None,
+) -> dict[str, float]:
+    """按配置表精确折算单个自由搭配定制蛋糕所需的全部原料清单（BOM）。"""
     if size_inch not in SIZE_RULES:
         raise ValueError(f"不支持的尺寸：{size_inch} 寸，可选：4 / 6 / 8")
-    if flavor_code not in FLAVOR_RULES:
-        raise ValueError(f"不支持的口味编码：{flavor_code}")
+    sp, fl_list, _ = resolve_cake_recipe(sponge_code=sponge_code, fillings=fillings, preset_code=preset_code)
 
     addon_list = addons or []
     for code in addon_list:
@@ -103,18 +170,18 @@ def calculate_recipe_bom(size_inch: int, flavor_code: str, addons: list[str] | N
             raise ValueError(f"不支持的加料编码：{code}")
 
     size_cfg = SIZE_RULES[size_inch]
-    flavor_cfg = FLAVOR_RULES[flavor_code]
     scale = size_cfg["fruit_scale"]
 
     bom: dict[str, float] = {
         "cream": float(size_cfg["cream_g"]),
-        size_cfg["sponge_code"]: 1.0,
+        SPONGE_RULES[sp]["ingredient_code"]: 1.0,
         size_cfg["box_code"]: 1.0,
     }
 
-    for ing_code, base_qty in flavor_cfg["ingredients_base"].items():
-        qty = round(base_qty * scale, 1)
-        bom[ing_code] = round(bom.get(ing_code, 0.0) + qty, 1)
+    for f_code in fl_list:
+        for ing_code, base_qty in FILLING_RULES[f_code]["ingredients_base"].items():
+            qty = round(base_qty * scale, 1)
+            bom[ing_code] = round(bom.get(ing_code, 0.0) + qty, 1)
 
     for addon_code in addon_list:
         for ing_code, qty in ADDON_RULES[addon_code]["ingredients"].items():
@@ -123,70 +190,92 @@ def calculate_recipe_bom(size_inch: int, flavor_code: str, addons: list[str] | N
     return bom
 
 
-def check_allergy_conflict(flavor_code: str, allergies: str = "") -> str | None:
-    """检测顾客忌口/过敏原是否与所选口味存在高危冲突。"""
-    if not allergies:
+def check_allergy_conflict(fillings: list[str], allergies: str = "") -> str | None:
+    """逐层检测所选自由夹心是否与顾客忌口/过敏原存在高危冲突。"""
+    text = (allergies or "").strip()
+    if not text:
         return None
-    flavor_cfg = FLAVOR_RULES.get(flavor_code, {})
-    if flavor_cfg.get("contains_nuts") and any(kw in allergies for kw in NUT_ALLERGY_KEYWORDS):
-        return f"高危过敏冲突：所选口味「{flavor_cfg['name']}」含坚果成分，但备注包含「{allergies}」，请立即联系顾客更换口味！"
-    if flavor_code == "mango_sago" and "芒果" in allergies:
-        return f"高危忌口冲突：所选口味「{flavor_cfg['name']}」含鲜芒果丁，但备注包含「{allergies}」，请更换口味！"
-    if flavor_code in ("strawberry_mochi", "pistachio_berry") and "草莓" in allergies:
-        return f"高危忌口冲突：所选口味「{flavor_cfg['name']}」含新鲜草莓，但备注包含「{allergies}」，请更换口味！"
-    if flavor_code == "matcha_chestnut" and ("抹茶" in allergies or "茶" in allergies or "栗子" in allergies):
-        return f"高危忌口冲突：所选口味「{flavor_cfg['name']}」含抹茶/板栗，但备注包含「{allergies}」，请更换口味！"
+    for code in fillings:
+        cfg = FILLING_RULES.get(code)
+        if not cfg:
+            continue
+        tag = cfg.get("allergen_tag") or ""
+        keywords = ALLERGEN_KEYWORD_RULES.get(tag, ())
+        if keywords and any(kw in text for kw in keywords):
+            return f"高危忌口/过敏冲突：所选夹心「{cfg['name']}」与备注「{text}」冲突，请立即更换该层夹心！"
     return None
 
 
 def calculate_quote(
     size_inch: int,
-    flavor_code: str,
+    sponge_code: str = "original",
+    fillings: list[str] | None = None,
     addons: list[str] | None = None,
     delivery_type: str = "pickup",
     allergies: str = "",
+    preset_code: str | None = None,
 ) -> dict[str, Any]:
-    """根据标准价目表精确计算报价、定金、产能点数与耗材 BOM。"""
+    """根据标准价目表精确计算：尺寸基础价 + 戚风胚加价 + 双层夹心按尺寸阶梯加价 + 配件 + 配送费。"""
     if size_inch not in SIZE_RULES:
         raise ValueError(f"不支持的尺寸：{size_inch} 寸，可选：4 / 6 / 8")
-    if flavor_code not in FLAVOR_RULES:
-        raise ValueError(f"不支持的口味编码：{flavor_code}")
     if delivery_type not in DELIVERY_RULES:
         raise ValueError(f"不支持的交付方式：{delivery_type}，可选：pickup / campus_delivery")
 
+    sp, fl_list, display_name = resolve_cake_recipe(
+        sponge_code=sponge_code, fillings=fillings, preset_code=preset_code
+    )
     addon_list = list(dict.fromkeys(addons or []))
     for code in addon_list:
         if code not in ADDON_RULES:
             raise ValueError(f"不支持的加料编码：{code}")
 
     size_cfg = SIZE_RULES[size_inch]
-    flavor_cfg = FLAVOR_RULES[flavor_code]
+    sponge_cfg = SPONGE_RULES[sp]
     delivery_cfg = DELIVERY_RULES[delivery_type]
+
+    filling_items = [
+        {
+            "code": c,
+            "name": FILLING_RULES[c]["name"],
+            "extra_price": float(FILLING_RULES[c]["extra_by_size"].get(size_inch, 0.0)),
+        }
+        for c in fl_list
+    ]
+    fillings_extra_total = round(sum(item["extra_price"] for item in filling_items), 2)
 
     addon_items = [
         {"code": c, "name": ADDON_RULES[c]["name"], "price": ADDON_RULES[c]["price"]}
         for c in addon_list
     ]
     addons_total = round(sum(item["price"] for item in addon_items), 2)
+
     total_price = round(
-        size_cfg["base_price"] + flavor_cfg["extra_price"] + addons_total + delivery_cfg["fee"],
+        size_cfg["base_price"]
+        + sponge_cfg["extra_price"]
+        + fillings_extra_total
+        + addons_total
+        + delivery_cfg["fee"],
         2,
     )
     deposit_required = float(math.floor(total_price * DEPOSIT_RATE))
     balance_due = round(total_price - deposit_required, 2)
-    bom = calculate_recipe_bom(size_inch, flavor_code, addon_list)
-    conflict = check_allergy_conflict(flavor_code, allergies)
+    bom = calculate_recipe_bom(size_inch, sponge_code=sp, fillings=fl_list, addons=addon_list)
+    conflict = check_allergy_conflict(fl_list, allergies)
 
     return {
         "size_inch": size_inch,
         "size_label": size_cfg["label"],
-        "flavor_code": flavor_code,
-        "flavor_name": flavor_cfg["name"],
+        "sponge_code": sp,
+        "sponge_name": sponge_cfg["name"],
+        "fillings": fl_list,
+        "filling_items": filling_items,
+        "flavor_name": display_name,
         "delivery_type": delivery_type,
         "delivery_name": delivery_cfg["name"],
         "breakdown": {
             "base_price": size_cfg["base_price"],
-            "flavor_extra": flavor_cfg["extra_price"],
+            "sponge_extra": sponge_cfg["extra_price"],
+            "fillings_extra": fillings_extra_total,
             "addons": addon_items,
             "addons_total": addons_total,
             "delivery_fee": delivery_cfg["fee"],
@@ -280,7 +369,6 @@ def get_calendar_capacity(
     days: int = 7,
     db_path: Path | str | None = None,
 ) -> list[dict[str, Any]]:
-    """返回连续多日的档期产能余量，供顾客点单日历与商家排期视图展示。"""
     base = _validate_date_str(start_date) if start_date else date.today()
     days = max(1, min(days, 30))
     return [
@@ -294,8 +382,20 @@ def _get_ingredient_map(conn) -> dict[str, dict[str, Any]]:
     return {r["code"]: dict(r) for r in rows}
 
 
-def _aggregate_pending_bom(conn, start_date: str | None = None, end_date: str | None = None) -> tuple[dict[str, float], list[dict]]:
-    """汇总指定日期区间内所有待备料（尚未扣减库存）有效订单的原料总需求。"""
+def _extract_order_recipe(row_dict: dict[str, Any]) -> tuple[str, list[str]]:
+    sp = row_dict.get("sponge_code") or "original"
+    if sp not in SPONGE_RULES:
+        sp = "original"
+    raw_fl = json.loads(row_dict.get("fillings_json") or "[]")
+    fl = [c for c in raw_fl if c in FILLING_RULES]
+    if not fl:
+        fl = ["strawberry", "taro_paste"]
+    return sp, fl
+
+
+def _aggregate_pending_bom(
+    conn, start_date: str | None = None, end_date: str | None = None
+) -> tuple[dict[str, float], list[dict]]:
     sql = "SELECT * FROM orders WHERE status = 'accepted' AND stock_deducted = 0"
     params: list[Any] = []
     if start_date:
@@ -312,7 +412,8 @@ def _aggregate_pending_bom(conn, start_date: str | None = None, end_date: str | 
     for r in rows:
         order_dict = dict(r)
         addons = json.loads(order_dict["addons_json"] or "[]")
-        bom = calculate_recipe_bom(order_dict["size_inch"], order_dict["flavor_code"], addons)
+        sp, fl = _extract_order_recipe(order_dict)
+        bom = calculate_recipe_bom(order_dict["size_inch"], sponge_code=sp, fillings=fl, addons=addons)
         order_dict["addons"] = addons
         order_dict["bom"] = bom
         orders_list.append(order_dict)
@@ -324,13 +425,17 @@ def _aggregate_pending_bom(conn, start_date: str | None = None, end_date: str | 
 def check_capacity_and_stock(
     delivery_date: str,
     size_inch: int,
-    flavor_code: str,
+    sponge_code: str = "original",
+    fillings: list[str] | None = None,
     addons: list[str] | None = None,
+    preset_code: str | None = None,
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """同时核查指定日期是否爆单，以及叠加本单后是否存在原料库存缺口。"""
+    """同时核查指定日期是否爆单，以及叠加本单自由搭配 BOM 后冰箱库存是否够用。"""
     cap = check_daily_capacity(delivery_date, size_inch=size_inch, db_path=db_path)
-    new_bom = calculate_recipe_bom(size_inch, flavor_code, addons)
+    new_bom = calculate_recipe_bom(
+        size_inch, sponge_code=sponge_code, fillings=fillings, addons=addons, preset_code=preset_code
+    )
 
     today_str = date.today().isoformat()
     end_str = max(delivery_date, (date.today() + timedelta(days=2)).isoformat())
@@ -392,6 +497,14 @@ def check_capacity_and_stock(
 def _row_to_order_dict(row, events: list[dict] | None = None) -> dict[str, Any]:
     d = dict(row)
     addons = json.loads(d.get("addons_json") or "[]")
+    sp, fl = _extract_order_recipe(d)
+    d["sponge_code"] = sp
+    d["sponge_name"] = SPONGE_RULES[sp]["name"]
+    d["fillings"] = fl
+    d["filling_names"] = [FILLING_RULES[c]["name"] for c in fl]
+    if not d.get("flavor_name"):
+        _, _, display_name = resolve_cake_recipe(sp, fl)
+        d["flavor_name"] = display_name
     d["addons"] = addons
     d["addon_names"] = [ADDON_RULES[a]["name"] for a in addons if a in ADDON_RULES]
     d["size_label"] = SIZE_RULES.get(d["size_inch"], {}).get("label", f"{d['size_inch']}寸")
@@ -406,7 +519,7 @@ def _row_to_order_dict(row, events: list[dict] | None = None) -> dict[str, Any]:
     d["status_desc"] = status_info["desc"]
     d["has_allergy_alert"] = bool(d.get("has_allergy_alert"))
     d["stock_deducted"] = bool(d.get("stock_deducted"))
-    d["bom"] = calculate_recipe_bom(d["size_inch"], d["flavor_code"], addons)
+    d["bom"] = calculate_recipe_bom(d["size_inch"], sponge_code=sp, fillings=fl, addons=addons)
     if events is not None:
         d["events"] = events
     return d
@@ -417,7 +530,9 @@ def create_order(
     delivery_date: str,
     delivery_slot: str,
     size_inch: int,
-    flavor_code: str,
+    sponge_code: str = "original",
+    fillings: list[str] | None = None,
+    preset_code: str | None = None,
     delivery_type: str = "pickup",
     delivery_address: str = "",
     addons: list[str] | None = None,
@@ -430,7 +545,7 @@ def create_order(
     deposit_paid: float | None = None,
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """创建定制蛋糕预定单：执行防爆单拦截、精准算价、过敏检测并写入首条进度时间轴。"""
+    """创建自由定制蛋糕预定单：执行防爆单拦截、阶梯精准算价、过敏冲突拦截并写入首条进度。"""
     customer_name = customer_name.strip()
     if not customer_name:
         raise ValueError("请填写顾客昵称或称呼")
@@ -449,11 +564,21 @@ def create_order(
     if not cap["can_accept"]:
         raise ValueError(cap["reason"])
 
-    # 2. 精确算价与过敏安全检测
-    quote = calculate_quote(size_inch, flavor_code, addons, delivery_type, allergies=allergies)
+    # 2. 解析胚体与双层夹心 + 精确算价 + 过敏安全检测
+    quote = calculate_quote(
+        size_inch=size_inch,
+        sponge_code=sponge_code,
+        fillings=fillings,
+        addons=addons,
+        delivery_type=delivery_type,
+        allergies=allergies,
+        preset_code=preset_code,
+    )
     if quote["allergy_conflict_warning"]:
         raise ValueError(quote["allergy_conflict_warning"])
 
+    sp = quote["sponge_code"]
+    fl_list = quote["fillings"]
     addon_list = [item["code"] for item in quote["breakdown"]["addons"]]
     frosting_key = frosting_color if frosting_color in FROSTING_COLORS else "ivory"
     deposit = quote["deposit_required"] if deposit_paid is None else round(float(deposit_paid), 2)
@@ -476,11 +601,12 @@ def create_order(
             INSERT INTO orders (
                 id, customer_name, customer_phone_tail, source,
                 delivery_date, delivery_slot, delivery_type, delivery_address,
-                size_inch, flavor_code, flavor_name, frosting_color, addons_json,
+                size_inch, sponge_code, sponge_name, fillings_json,
+                flavor_code, flavor_name, frosting_color, addons_json,
                 card_text, allergies, has_allergy_alert,
                 capacity_cost, total_price, deposit_paid,
-                status, stock_deducted, notes, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'accepted', 0, ?, ?, ?)
+                status, stock_deducted, finished_photo_url, notes, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'accepted', 0, '', ?, ?, ?)
             """,
             (
                 order_id,
@@ -492,7 +618,10 @@ def create_order(
                 delivery_type,
                 delivery_address,
                 size_inch,
-                flavor_code,
+                sp,
+                quote["sponge_name"],
+                json.dumps(fl_list, ensure_ascii=False),
+                preset_code or "custom",
                 quote["flavor_name"],
                 frosting_key,
                 json.dumps(addon_list, ensure_ascii=False),
@@ -525,7 +654,6 @@ def create_order(
         )
 
     order_detail = get_order_detail(order_id, db_path=db_path)
-    # 附带最新一次该日后库存预警提示，方便下单后立即提醒店主
     stock_report = get_inventory_and_shortage_report(
         target_date=delivery_date, days_ahead=1, db_path=db_path
     )
@@ -534,7 +662,6 @@ def create_order(
 
 
 def get_order_detail(order_id: str, db_path: Path | str | None = None) -> dict[str, Any]:
-    """获取单笔订单完整详情及淘宝快递式进度时间轴。"""
     init_db(db_path)
     with db_session(db_path) as conn:
         row = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id.strip().upper(),)).fetchone()
@@ -551,7 +678,6 @@ def get_order_detail(order_id: str, db_path: Path | str | None = None) -> dict[s
 
 
 def _strip_merchant_private_fields(order: dict[str, Any]) -> dict[str, Any]:
-    """裁剪商家内部字段，确保顾客端查单仅暴露本人可见的进度与定制信息。"""
     allowed_keys = (
         "id",
         "customer_name",
@@ -562,7 +688,10 @@ def _strip_merchant_private_fields(order: dict[str, Any]) -> dict[str, Any]:
         "delivery_address",
         "size_inch",
         "size_label",
-        "flavor_code",
+        "sponge_code",
+        "sponge_name",
+        "fillings",
+        "filling_names",
         "flavor_name",
         "frosting_color",
         "frosting_color_name",
@@ -632,7 +761,6 @@ def list_orders(
     limit: int = 100,
     db_path: Path | str | None = None,
 ) -> list[dict[str, Any]]:
-    """按日期、状态、关键词或忌口筛选订单列表。"""
     init_db(db_path)
     sql = "SELECT * FROM orders WHERE 1=1"
     params: list[Any] = []
@@ -649,8 +777,8 @@ def list_orders(
         sql += " AND has_allergy_alert = 1"
     if query and query.strip():
         q = f"%{query.strip()}%"
-        sql += " AND (id LIKE ? OR customer_name LIKE ? OR customer_phone_tail LIKE ? OR card_text LIKE ? OR allergies LIKE ?)"
-        params.extend([q, q, q, q, q])
+        sql += " AND (id LIKE ? OR customer_name LIKE ? OR customer_phone_tail LIKE ? OR card_text LIKE ? OR allergies LIKE ? OR flavor_name LIKE ?)"
+        params.extend([q, q, q, q, q, q])
 
     sql += " ORDER BY delivery_date DESC, delivery_slot ASC, id DESC LIMIT ?"
     params.append(max(1, min(limit, 300)))
@@ -701,10 +829,11 @@ def update_order_status(
             raise ValueError("已完成交付的订单不可取消")
 
         stock_deducted = int(row["stock_deducted"])
-        # 首次进入备料或制作阶段 -> 按 BOM 自动扣减冰箱库存
         if new_status in STOCK_DEDUCTED_STATUSES and stock_deducted == 0:
-            addons = json.loads(row["addons_json"] or "[]")
-            bom = calculate_recipe_bom(row["size_inch"], row["flavor_code"], addons)
+            row_dict = dict(row)
+            addons = json.loads(row_dict.get("addons_json") or "[]")
+            sp, fl = _extract_order_recipe(row_dict)
+            bom = calculate_recipe_bom(row_dict["size_inch"], sponge_code=sp, fillings=fl, addons=addons)
             ing_map = _get_ingredient_map(conn)
             for code, qty in bom.items():
                 if code not in ing_map:
@@ -760,7 +889,6 @@ def attach_order_photo(
     operator: str = "店主实拍",
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """为指定订单绑定最终成品拍照打卡图，并在进度时间轴追加打卡记录。"""
     photo_url = photo_url.strip()
     if not photo_url:
         raise ValueError("成品照片路径不能为空")
@@ -792,16 +920,13 @@ def restock_ingredient(
     reason: str = "采购入库",
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """为指定原料执行采购入库（或负向盘点修正），并落盘库存流水。"""
     if add_qty == 0:
         raise ValueError("入库/调整数量不能为 0")
 
     init_db(db_path)
     ts = now_str()
     with db_session(db_path) as conn:
-        row = conn.execute(
-            "SELECT * FROM ingredients WHERE code = ?", (ingredient_code,)
-        ).fetchone()
+        row = conn.execute("SELECT * FROM ingredients WHERE code = ?", (ingredient_code,)).fetchone()
         if not row:
             raise KeyError(f"未找到原料编码：{ingredient_code}")
 
@@ -817,9 +942,7 @@ def restock_ingredient(
             """,
             (ingredient_code, round(float(add_qty), 1), reason.strip() or "采购入库", ts),
         )
-        updated = conn.execute(
-            "SELECT * FROM ingredients WHERE code = ?", (ingredient_code,)
-        ).fetchone()
+        updated = conn.execute("SELECT * FROM ingredients WHERE code = ?", (ingredient_code,)).fetchone()
 
     return dict(updated)
 
@@ -829,7 +952,7 @@ def get_inventory_and_shortage_report(
     days_ahead: int = 2,
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """核心 BOM 缺口盘点引擎：对比冰箱实时库存与未来待做订单耗材，精确输出补货采购清单。"""
+    """核心 BOM 缺口盘点引擎：对比冰箱实时库存与未来待做自由混搭订单耗材，输出精准采购单。"""
     init_db(db_path)
     if target_date:
         start_d = _validate_date_str(target_date)
@@ -869,13 +992,12 @@ def get_inventory_and_shortage_report(
         after_orders = round(stock - needed, 1)
         shortage = round(max(0.0, needed - stock), 1)
 
-        # 建议补货量：优先补足缺口 + 保持安全库存（按合理最小采购单位取整）
         if shortage > 0:
             raw_buy = shortage + safety
             status = "critical"
             status_label = "急需补货（硬缺口）"
             critical_count += 1
-        elif after_orders < safety:
+        elif needed > 0 and after_orders < safety:
             raw_buy = round(safety - after_orders, 1)
             status = "low"
             status_label = "库存偏低（建议补料）"
@@ -929,9 +1051,8 @@ def get_inventory_and_shortage_report(
             }
         )
 
-    # 急需补货排在最前
     severity_rank = {"critical": 0, "low": 1, "ok": 2}
-    items.sort(key=lambda x: (severity_rank[x["status"]], -x["shortage_qty"], x["code"]))
+    items.sort(key=lambda x: (severity_rank[x["status"]], -x["shortage_qty"], -x["needed_qty"], x["code"]))
     purchase_list.sort(key=lambda x: (severity_rank[x["status"]], -x["shortage_qty"]))
 
     return {
@@ -952,7 +1073,6 @@ def get_ops_and_restock_brief(
     days_ahead: int = 2,
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """生成指定日期（默认明天）的经营排程、高危忌口清单与原料补货简报。"""
     target = target_date or (date.today() + timedelta(days=1)).isoformat()
     _validate_date_str(target)
 
@@ -1012,7 +1132,6 @@ def get_ops_and_restock_brief(
 
 
 def get_dashboard_summary(db_path: Path | str | None = None) -> dict[str, Any]:
-    """为商家工作台顶部卡片提供聚合指标（今日进度、明日排单、高危忌口数、缺料预警数、近30天营收）。"""
     init_db(db_path)
     today = date.today()
     today_str = today.isoformat()

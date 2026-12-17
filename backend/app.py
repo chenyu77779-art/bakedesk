@@ -71,7 +71,9 @@ app.add_middleware(
 
 class QuoteRequest(BaseModel):
     size_inch: int = Field(..., description="蛋糕尺寸：4 / 6 / 8")
-    flavor_code: str = Field(..., description="口味编码")
+    sponge_code: str = Field(default="original", description="戚风胚编码：original/pandan/black_tea/cocoa")
+    fillings: list[str] = Field(default_factory=list, description="1-2层自由搭配夹心编码")
+    preset_code: str | None = Field(default=None, description="可选热门特调编码")
     addons: list[str] = Field(default_factory=list, description="可选加料编码列表")
     delivery_type: str = Field(default="pickup", description="交付方式：pickup / campus_delivery")
     allergies: str = Field(default="", description="忌口或过敏原备注")
@@ -85,7 +87,9 @@ class CreateOrderRequest(BaseModel):
     delivery_type: str = Field(default="pickup")
     delivery_address: str = Field(default="", max_length=100)
     size_inch: int = Field(..., description="4 / 6 / 8")
-    flavor_code: str
+    sponge_code: str = Field(default="original")
+    fillings: list[str] = Field(default_factory=list)
+    preset_code: str | None = Field(default=None)
     frosting_color: str = Field(default="ivory", description="奶油抹面色系")
     addons: list[str] = Field(default_factory=list)
     card_text: str = Field(default="", max_length=60)
@@ -153,7 +157,9 @@ def api_quote(payload: QuoteRequest) -> dict[str, Any]:
     try:
         return calculate_quote(
             size_inch=payload.size_inch,
-            flavor_code=payload.flavor_code,
+            sponge_code=payload.sponge_code,
+            fillings=payload.fillings,
+            preset_code=payload.preset_code,
             addons=payload.addons,
             delivery_type=payload.delivery_type,
             allergies=payload.allergies,
@@ -168,7 +174,9 @@ def api_check_capacity_stock(payload: QuoteRequest, delivery_date: str = Query(.
         return check_capacity_and_stock(
             delivery_date=delivery_date,
             size_inch=payload.size_inch,
-            flavor_code=payload.flavor_code,
+            sponge_code=payload.sponge_code,
+            fillings=payload.fillings,
+            preset_code=payload.preset_code,
             addons=payload.addons,
         )
     except ValueError as exc:
@@ -231,7 +239,9 @@ def api_create_order(payload: CreateOrderRequest) -> dict[str, Any]:
             delivery_type=payload.delivery_type,
             delivery_address=payload.delivery_address,
             size_inch=payload.size_inch,
-            flavor_code=payload.flavor_code,
+            sponge_code=payload.sponge_code,
+            fillings=payload.fillings,
+            preset_code=payload.preset_code,
             frosting_color=payload.frosting_color,
             addons=payload.addons,
             card_text=payload.card_text,

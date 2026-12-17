@@ -1,7 +1,7 @@
-"""焙单助手（BakeDesk）全局配置、主流网红私房价目表与原料 BOM 配方规则。
+"""焙单助手（BakeDesk Atelier）全局配置：4款现烤风味胚、16款2026热门自由双层夹心与6款零踩雷特调。
 
-参考小红书/抖音校园私房定制蛋糕热门用料，所有价格、产能点数与耗材用量均在此集中配置，
-确保 Web 看板与本地 MCP 服务零算术幻觉。
+融合减糖茶香、开心果/抹茶流心、芋泥拉丝麻薯等当下年轻群体热门私房口味，
+全部价格（含按尺寸阶梯加价）、产能点数、过敏原属性与 BOM 原料用量集中定义，零算术幻觉。
 """
 
 from __future__ import annotations
@@ -9,12 +9,10 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-# 项目根目录与数据库路径（支持通过环境变量覆盖，便于单元测试与多环境部署）
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
 DEFAULT_DB_PATH = Path(os.environ.get("BAKEDESK_DB_PATH", str(DATA_DIR / "bakedesk.db")))
 
-# 默认每日最大产能点数（私房手艺人日均极限约 5 个标准 6 寸定制蛋糕）
 DEFAULT_DAILY_MAX_CAPACITY = 5.0
 
 # 尺寸基础价、产能占用与包装规格
@@ -24,16 +22,14 @@ SIZE_RULES: dict[int, dict] = {
         "base_price": 88.0,
         "capacity_cost": 0.5,
         "cream_g": 160,
-        "sponge_code": "sponge_4",
         "box_code": "box_4",
-        "fruit_scale": 0.6,
+        "fruit_scale": 0.65,
     },
     6: {
         "label": "6寸经典（3-5人）",
         "base_price": 158.0,
         "capacity_cost": 1.0,
         "cream_g": 280,
-        "sponge_code": "sponge_6",
         "box_code": "box_6",
         "fruit_scale": 1.0,
     },
@@ -42,11 +38,271 @@ SIZE_RULES: dict[int, dict] = {
         "base_price": 238.0,
         "capacity_cost": 1.5,
         "cream_g": 420,
-        "sponge_code": "sponge_8",
         "box_code": "box_8",
-        "fruit_scale": 1.5,
+        "fruit_scale": 1.45,
     },
 }
+
+# 4 款新鲜现烤风味戚风胚（零冷冻胚，自带专属烘烤色系）
+SPONGE_RULES: dict[str, dict] = {
+    "original": {
+        "name": "日式原味戚风胚",
+        "extra_price": 0.0,
+        "desc": "蛋奶原香 · 湿润松软百搭（默认）",
+        "hex_top": "#FBE3B6",
+        "hex_side_a": "#F8DB9F",
+        "hex_side_b": "#E4B265",
+        "stroke": "#D69E4E",
+        "speckle": "#C98F3E",
+        "ingredient_code": "sponge_original",
+    },
+    "jasmine_tea": {
+        "name": "茉莉伯爵茶香胚",
+        "extra_price": 10.0,
+        "desc": "清雅花茶细碎 · 减糖解腻首选",
+        "hex_top": "#E6D2B2",
+        "hex_side_a": "#D7BB93",
+        "hex_side_b": "#B9966D",
+        "stroke": "#9D7A53",
+        "speckle": "#6D4F34",
+        "ingredient_code": "sponge_jasmine_tea",
+    },
+    "pandan": {
+        "name": "鲜榨斑斓戚风胚",
+        "extra_price": 10.0,
+        "desc": "东南亚鲜叶清香 · 高颜值清新绿",
+        "hex_top": "#C4DF8B",
+        "hex_side_a": "#A6CA69",
+        "hex_side_b": "#7EA345",
+        "stroke": "#698B36",
+        "speckle": "#56752A",
+        "ingredient_code": "sponge_pandan",
+    },
+    "cocoa": {
+        "name": "法芙娜黑巧可可胚",
+        "extra_price": 10.0,
+        "desc": "醇厚微苦法芙娜 · 高级暗黑感",
+        "hex_top": "#A3785E",
+        "hex_side_a": "#8A5D46",
+        "hex_side_b": "#67402D",
+        "stroke": "#523020",
+        "speckle": "#3B2115",
+        "ingredient_code": "sponge_cocoa",
+    },
+}
+
+# 16 款 2026 小红书潮流私房自由搭配夹心（两层夹心任选 2 层，支持按尺寸阶梯加价）
+FILLING_RULES: dict[str, dict] = {
+    # --- 清新鲜果 ---
+    "strawberry": {
+        "name": "红颜草莓",
+        "category": "鲜果",
+        "desc": "当季现切红颜草莓片",
+        "extra_by_size": {4: 0.0, 6: 0.0, 8: 0.0},
+        "color": "#E63946",
+        "allergen_tag": "strawberry",
+        "ingredients_base": {"strawberry": 120},
+    },
+    "mango": {
+        "name": "大台农鲜芒果",
+        "category": "鲜果",
+        "desc": "金黄香甜大块鲜切芒丁",
+        "extra_by_size": {4: 0.0, 6: 0.0, 8: 0.0},
+        "color": "#FFB703",
+        "allergen_tag": "mango",
+        "ingredients_base": {"mango": 115},
+    },
+    "green_grape": {
+        "name": "晴王无籽青提",
+        "category": "鲜果",
+        "desc": "爆汁脆甜翡翠青提鲜切",
+        "extra_by_size": {4: 0.0, 6: 0.0, 8: 0.0},
+        "color": "#90BE6D",
+        "allergen_tag": "",
+        "ingredients_base": {"green_grape": 110},
+    },
+    "white_peach": {
+        "name": "白桃乌龙果肉",
+        "category": "鲜果",
+        "desc": "清爽花果茶浸白桃丁",
+        "extra_by_size": {4: 0.0, 6: 0.0, 8: 0.0},
+        "color": "#F7A8B8",
+        "allergen_tag": "peach",
+        "ingredients_base": {"white_peach": 110},
+    },
+    "blueberry_jam": {
+        "name": "鲜蓝莓+手作果酱",
+        "category": "鲜果",
+        "desc": "爆汁蓝莓配现熬微酸果酱",
+        "extra_by_size": {4: 10.0, 6: 18.0, 8: 28.0},
+        "color": "#4A4E91",
+        "allergen_tag": "",
+        "ingredients_base": {"blueberry": 110},
+    },
+    "durian": {
+        "name": "手剥金枕榴莲",
+        "category": "鲜果",
+        "desc": "绵密厚肉纯金枕果泥",
+        "extra_by_size": {4: 12.0, 6: 22.0, 8: 32.0},
+        "color": "#EED27E",
+        "allergen_tag": "durian",
+        "ingredients_base": {"durian": 120},
+    },
+    # --- 绵密流心 & 奶冻 ---
+    "taro_paste": {
+        "name": "低糖手捣荔浦芋泥",
+        "category": "绵密流心",
+        "desc": "鲜蒸软糯低糖淡紫芋泥",
+        "extra_by_size": {4: 0.0, 6: 0.0, 8: 0.0},
+        "color": "#B895DC",
+        "allergen_tag": "",
+        "ingredients_base": {"taro_paste": 130},
+    },
+    "creme_brulee": {
+        "name": "香草籽焦糖烤布蕾",
+        "category": "绵密流心",
+        "desc": "法式香草荚嫩滑布蕾冻",
+        "extra_by_size": {4: 0.0, 6: 0.0, 8: 0.0},
+        "color": "#F3C669",
+        "allergen_tag": "",
+        "ingredients_base": {"brulee_mix": 120},
+    },
+    "matcha_ganache": {
+        "name": "小山园若竹抹茶流心",
+        "category": "绵密流心",
+        "desc": "微苦回甘日式浓抹流心冻",
+        "extra_by_size": {4: 8.0, 6: 12.0, 8: 20.0},
+        "color": "#5F8D4E",
+        "allergen_tag": "matcha",
+        "ingredients_base": {"matcha_powder": 14},
+    },
+    "pistachio_cream": {
+        "name": "意式开心果酱（含坚果）",
+        "category": "绵密流心",
+        "desc": "顶流烘烤开心果浓酱（坚果过敏慎选）",
+        "extra_by_size": {4: 12.0, 6: 20.0, 8: 30.0},
+        "color": "#8BBF6B",
+        "contains_nuts": True,
+        "allergen_tag": "nuts",
+        "ingredients_base": {"pistachio_paste": 80},
+    },
+    "sea_salt_caramel": {
+        "name": "海盐太妃焦糖奶冻",
+        "category": "绵密流心",
+        "desc": "复古老钱风咸甜焦糖奶冻",
+        "extra_by_size": {4: 0.0, 6: 0.0, 8: 0.0},
+        "color": "#C98542",
+        "allergen_tag": "",
+        "ingredients_base": {"caramel_sauce": 85},
+    },
+    # --- 脆爽 & 糯叽叽 ---
+    "pull_mochi": {
+        "name": "拉丝白玉麻薯",
+        "category": "脆爽麻薯",
+        "desc": "手作Q弹糯叽叽奶香麻薯",
+        "extra_by_size": {4: 0.0, 6: 0.0, 8: 0.0},
+        "color": "#F7EFE8",
+        "allergen_tag": "",
+        "ingredients_base": {"mochi": 90},
+    },
+    "salted_yolk_floss": {
+        "name": "咸蛋黄海苔肉松",
+        "category": "脆爽麻薯",
+        "desc": "沙沙咸蛋黄配海苔酥肉松",
+        "extra_by_size": {4: 0.0, 6: 0.0, 8: 0.0},
+        "color": "#D98A2B",
+        "allergen_tag": "pork_floss",
+        "ingredients_base": {"pork_floss": 70},
+    },
+    "oreo_valrhona": {
+        "name": "奥利奥碎+法芙娜脆珠",
+        "category": "脆爽麻薯",
+        "desc": "咔滋黑巧威化脆珠+奥利奥",
+        "extra_by_size": {4: 0.0, 6: 0.0, 8: 0.0},
+        "color": "#382C28",
+        "allergen_tag": "",
+        "ingredients_base": {"oreo_crumb": 75, "choco_pearls": 35},
+    },
+    "hazelnut_crunch": {
+        "name": "法芙娜榛子巧克力薄脆（含坚果）",
+        "category": "脆爽麻薯",
+        "desc": "焦香榛子可可脆片（坚果过敏慎选）",
+        "extra_by_size": {4: 10.0, 6: 18.0, 8: 28.0},
+        "color": "#7A4A28",
+        "contains_nuts": True,
+        "allergen_tag": "nuts",
+        "ingredients_base": {"hazelnut_crunch": 85},
+    },
+    "grape_boba": {
+        "name": "紫葡萄寒天脆啵啵",
+        "category": "脆爽麻薯",
+        "desc": "晶莹弹牙多肉葡萄爆珠",
+        "extra_by_size": {4: 0.0, 6: 0.0, 8: 0.0},
+        "color": "#A348A6",
+        "allergen_tag": "",
+        "ingredients_base": {"grape_boba": 85},
+    },
+}
+
+# 6 款「纠结党闭眼入 · 大众零踩雷热门特调」（一键抄作业，抄完仍可自由调整任意一层！）
+PRESET_COMBOS: list[dict] = [
+    {
+        "code": "preset_matcha_crisp",
+        "name": "小山园抹茶脆珠",
+        "badge": "小红书 TOP1",
+        "desc": "茉莉茶胚 · 抹茶流心 + 奥利奥法芙娜脆珠，微苦回甘",
+        "sponge_code": "jasmine_tea",
+        "fillings": ["matcha_ganache", "oreo_valrhona"],
+        "frosting_color": "mint_sage",
+    },
+    {
+        "code": "preset_taro_mochi",
+        "name": "芋泥麻薯蛋黄肉松",
+        "badge": "零踩雷复购王",
+        "desc": "原味戚风 · 低糖芋泥 + 拉丝白玉麻薯，老少通吃超满足",
+        "sponge_code": "original",
+        "fillings": ["taro_paste", "pull_mochi"],
+        "frosting_color": "ivory",
+    },
+    {
+        "code": "preset_peach_grape",
+        "name": "白桃乌龙晴王青提",
+        "badge": "减糖仙女风",
+        "desc": "茉莉茶胚 · 白桃乌龙果肉 + 晴王青提，清新低糖不甜腻",
+        "sponge_code": "jasmine_tea",
+        "fillings": ["white_peach", "green_grape"],
+        "frosting_color": "sakura_pink",
+    },
+    {
+        "code": "preset_pistachio_berry",
+        "name": "意式开心果红颜草莓",
+        "badge": "高颜值顶流 · 含坚果",
+        "desc": "鲜榨斑斓胚 · 意式开心果酱 + 红颜草莓，红绿切面绝美",
+        "sponge_code": "pandan",
+        "fillings": ["pistachio_cream", "strawberry"],
+        "frosting_color": "mint_sage",
+    },
+    {
+        "code": "preset_caramel_hazelnut",
+        "name": "海盐焦糖榛子薄脆",
+        "badge": "法式老钱风 · 含坚果",
+        "desc": "法芙娜可可胚 · 海盐焦糖奶冻 + 榛子薄脆，秋冬氛围天花板",
+        "sponge_code": "cocoa",
+        "fillings": ["sea_salt_caramel", "hazelnut_crunch"],
+        "frosting_color": "cocoa_milk",
+    },
+    {
+        "code": "preset_pandan_mango",
+        "name": "斑斓芒果葡萄啵啵",
+        "badge": "果香人气款",
+        "desc": "鲜榨斑斓胚 · 大台农鲜芒果 + 紫葡萄脆啵啵，清甜Q弹",
+        "sponge_code": "pandan",
+        "fillings": ["mango", "grape_boba"],
+        "frosting_color": "butter_yellow",
+    },
+]
+
+PRESET_COMBO_MAP: dict[str, dict] = {p["code"]: p for p in PRESET_COMBOS}
 
 # 奶油外衣免费调色（韩系 ins 热门色系）
 FROSTING_COLORS: dict[str, dict] = {
@@ -57,59 +313,12 @@ FROSTING_COLORS: dict[str, dict] = {
     "cocoa_milk": {"name": "焦糖可可奶咖", "hex_top": "#F2E2D4", "hex_side": "#DFC0A8", "stroke": "#C69E81"},
 }
 
-# 6 款当下小红书/抖音主流爆款私房定制夹心口味（以 6 寸为 1.0 基准，按 fruit_scale 缩放）
-FLAVOR_RULES: dict[str, dict] = {
-    "strawberry_mochi": {
-        "name": "红颜草莓麻薯",
-        "tag": "TOP1 爆款",
-        "extra_price": 18.0,
-        "desc": "当季红颜草莓 + 手作拉丝白玉麻薯 + 动物淡奶油",
-        "ingredients_base": {"strawberry": 180, "mochi": 90},
-    },
-    "taro_boba": {
-        "name": "手捣荔浦芋泥紫米",
-        "tag": "低甜绵密",
-        "extra_price": 20.0,
-        "desc": "鲜蒸荔浦芋泥 + 软糯血糯米 + 淡奶油",
-        "ingredients_base": {"taro_paste": 170, "purple_rice": 90},
-    },
-    "mango_sago": {
-        "name": "杨枝甘露爆珠芒果",
-        "tag": "清爽不腻",
-        "extra_price": 18.0,
-        "desc": "大台农鲜芒果丁 + 寒天晶球爆珠 + 轻盈奶油",
-        "ingredients_base": {"mango": 180, "crystal_boba": 60},
-    },
-    "oreo_salted": {
-        "name": "海盐奥利奥脆珠",
-        "tag": "咸甜人气",
-        "extra_price": 15.0,
-        "desc": "法国海盐咸奶油 + 奥利奥饼干碎 + 巧克力脆珠",
-        "ingredients_base": {"oreo_crumb": 110},
-    },
-    "pistachio_berry": {
-        "name": "意式开心果树莓（含坚果）",
-        "tag": "网红顶流",
-        "extra_price": 28.0,
-        "desc": "意式烘烤开心果酱 + 酸甜树莓果茸（含坚果，过敏慎选）",
-        "contains_nuts": True,
-        "ingredients_base": {"pistachio_paste": 85, "strawberry": 80},
-    },
-    "matcha_chestnut": {
-        "name": "宇治抹茶栗子奶冻",
-        "tag": "秋冬限定",
-        "extra_price": 24.0,
-        "desc": "五十铃宇治抹茶奶油 + 糖渍板栗仁 + 嫩滑奶冻",
-        "ingredients_base": {"matcha_powder": 18, "chestnut": 100},
-    },
-}
-
 # 主流网红 DIY 颜值配件规则
 ADDON_RULES: dict[str, dict] = {
     "extra_fruit": {
         "name": "顶部草莓蓝莓瀑布",
         "price": 18.0,
-        "ingredients": {"strawberry": 90},
+        "ingredients": {"strawberry": 80, "blueberry": 40},
     },
     "ribbon_bow": {
         "name": "丝绒蝴蝶结飘带装饰",
@@ -133,38 +342,43 @@ ADDON_RULES: dict[str, dict] = {
     },
 }
 
-# 交付方式与配送费
 DELIVERY_RULES: dict[str, dict] = {
     "pickup": {"name": "工作室自提", "fee": 0.0},
     "campus_delivery": {"name": "校门口冷链配送", "fee": 8.0},
 }
 
-# 交付时段
 DELIVERY_SLOTS: list[str] = [
     "上午 10:00-12:00",
     "下午 14:00-17:00",
     "晚上 18:00-20:30",
 ]
 
-# 定金比例（30%，向下取整到元）
 DEPOSIT_RATE = 0.30
 
-# 原料主目录定义（主流私房优质原料、安全库存与参考采购单价）
+# 原料主目录定义（覆盖全部 4 款现烤风味胚 + 16 款自由夹心 + 包装配件）
 INGREDIENT_CATALOG: list[dict] = [
     {"code": "cream", "name": "动物淡奶油（蓝风车/铁塔）", "unit": "g", "safety_threshold": 500, "unit_cost": 0.052},
     {"code": "strawberry", "name": "新鲜红颜草莓", "unit": "g", "safety_threshold": 300, "unit_cost": 0.065},
-    {"code": "mochi", "name": "手作拉丝白玉麻薯", "unit": "g", "safety_threshold": 180, "unit_cost": 0.032},
-    {"code": "taro_paste", "name": "手捣荔浦芋泥", "unit": "g", "safety_threshold": 250, "unit_cost": 0.035},
-    {"code": "purple_rice", "name": "软糯血糯米", "unit": "g", "safety_threshold": 150, "unit_cost": 0.025},
     {"code": "mango", "name": "大台农鲜芒果", "unit": "g", "safety_threshold": 250, "unit_cost": 0.038},
-    {"code": "crystal_boba", "name": "寒天晶球爆珠", "unit": "g", "safety_threshold": 120, "unit_cost": 0.03},
-    {"code": "oreo_crumb", "name": "奥利奥碎与巧克力脆珠", "unit": "g", "safety_threshold": 160, "unit_cost": 0.045},
-    {"code": "pistachio_paste", "name": "意式烘烤开心果酱", "unit": "g", "safety_threshold": 120, "unit_cost": 0.18},
-    {"code": "matcha_powder", "name": "五十铃宇治抹茶粉", "unit": "g", "safety_threshold": 40, "unit_cost": 0.55},
-    {"code": "chestnut", "name": "糖渍板栗仁", "unit": "g", "safety_threshold": 180, "unit_cost": 0.06},
-    {"code": "sponge_4", "name": "4寸松软戚风胚", "unit": "个", "safety_threshold": 2, "unit_cost": 8.0},
-    {"code": "sponge_6", "name": "6寸松软戚风胚", "unit": "个", "safety_threshold": 3, "unit_cost": 14.0},
-    {"code": "sponge_8", "name": "8寸松软戚风胚", "unit": "个", "safety_threshold": 2, "unit_cost": 22.0},
+    {"code": "green_grape", "name": "晴王无籽青提", "unit": "g", "safety_threshold": 220, "unit_cost": 0.055},
+    {"code": "white_peach", "name": "白桃乌龙蜜桃果肉", "unit": "g", "safety_threshold": 200, "unit_cost": 0.042},
+    {"code": "blueberry", "name": "新鲜蓝莓与手作果酱", "unit": "g", "safety_threshold": 200, "unit_cost": 0.095},
+    {"code": "durian", "name": "手剥金枕榴莲果肉", "unit": "g", "safety_threshold": 200, "unit_cost": 0.14},
+    {"code": "taro_paste", "name": "低糖手捣荔浦芋泥", "unit": "g", "safety_threshold": 250, "unit_cost": 0.035},
+    {"code": "brulee_mix", "name": "香草籽法式烤布蕾液", "unit": "g", "safety_threshold": 220, "unit_cost": 0.042},
+    {"code": "matcha_powder", "name": "小山园若竹抹茶粉", "unit": "g", "safety_threshold": 30, "unit_cost": 0.62},
+    {"code": "pistachio_paste", "name": "意式烘烤开心果酱", "unit": "g", "safety_threshold": 150, "unit_cost": 0.18},
+    {"code": "caramel_sauce", "name": "海盐太妃焦糖奶冻液", "unit": "g", "safety_threshold": 180, "unit_cost": 0.048},
+    {"code": "mochi", "name": "手作拉丝白玉麻薯", "unit": "g", "safety_threshold": 180, "unit_cost": 0.032},
+    {"code": "pork_floss", "name": "咸蛋黄海苔酥肉松", "unit": "g", "safety_threshold": 130, "unit_cost": 0.072},
+    {"code": "choco_pearls", "name": "法芙娜薄脆巧克力珠", "unit": "g", "safety_threshold": 140, "unit_cost": 0.11},
+    {"code": "oreo_crumb", "name": "奥利奥饼干碎", "unit": "g", "safety_threshold": 150, "unit_cost": 0.042},
+    {"code": "hazelnut_crunch", "name": "法芙娜榛子巧克力薄脆", "unit": "g", "safety_threshold": 150, "unit_cost": 0.16},
+    {"code": "grape_boba", "name": "紫葡萄寒天脆啵啵", "unit": "g", "safety_threshold": 160, "unit_cost": 0.032},
+    {"code": "sponge_original", "name": "日式原味现烤戚风胚", "unit": "个", "safety_threshold": 3, "unit_cost": 12.0},
+    {"code": "sponge_jasmine_tea", "name": "茉莉伯爵茶香现烤胚", "unit": "个", "safety_threshold": 2, "unit_cost": 15.0},
+    {"code": "sponge_pandan", "name": "鲜榨斑斓现烤戚风胚", "unit": "个", "safety_threshold": 2, "unit_cost": 15.0},
+    {"code": "sponge_cocoa", "name": "法芙娜可可现烤戚风胚", "unit": "个", "safety_threshold": 2, "unit_cost": 16.0},
     {"code": "box_4", "name": "4寸高透手提蛋糕盒", "unit": "套", "safety_threshold": 3, "unit_cost": 4.8},
     {"code": "box_6", "name": "6寸高透手提蛋糕盒", "unit": "套", "safety_threshold": 4, "unit_cost": 6.8},
     {"code": "box_8", "name": "8寸高透手提蛋糕盒", "unit": "套", "safety_threshold": 2, "unit_cost": 9.5},
@@ -174,11 +388,10 @@ INGREDIENT_CATALOG: list[dict] = [
     {"code": "macaron", "name": "法式马卡龙（装饰用）", "unit": "颗", "safety_threshold": 6, "unit_cost": 2.8},
 ]
 
-# 订单状态机（顺序即淘宝快递式进度条节点）
 ORDER_STATUS_FLOW: list[dict] = [
-    {"code": "accepted", "label": "已接单", "desc": "店主已确认档期、色系与忌口备注，等待备料"},
-    {"code": "prepping", "label": "备料中", "desc": "已核对原料并进入烤胚、洗果与打发淡奶油环节"},
-    {"code": "making", "label": "裱花制作中", "desc": "正在夹心组装、抹面调色与手写贺卡装饰"},
+    {"code": "accepted", "label": "已接单", "desc": "店主已确认档期、胚体双层夹心与忌口备注，等待备料"},
+    {"code": "prepping", "label": "备料中", "desc": "已核对原料并进入现烤戚风胚、现切鲜果与备料环节"},
+    {"code": "making", "label": "裱花制作中", "desc": "正在铺设双层夹心、抹面调色与手写贺卡装饰"},
     {"code": "ready", "label": "待自提/配送中", "desc": "蛋糕已定型冷藏并装入高透礼盒，等待交付"},
     {"code": "completed", "label": "已送达完成", "desc": "蛋糕已顺利签收，祝生日快乐"},
 ]
@@ -188,7 +401,5 @@ ORDER_STATUS_MAP: dict[str, dict] = {
     "cancelled": {"code": "cancelled", "label": "已取消", "desc": "订单已取消，释放当日产能"},
 }
 
-# 进入以下状态时视为已领用原料并扣减实际库存
 STOCK_DEDUCTED_STATUSES = {"prepping", "making", "ready", "completed"}
-# 计入当日产能占用的有效状态
 ACTIVE_CAPACITY_STATUSES = {"accepted", "prepping", "making", "ready", "completed"}

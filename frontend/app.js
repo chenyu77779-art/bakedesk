@@ -1,31 +1,36 @@
 /**
- * 焙单助手 BakeDesk 前端交互逻辑
- * - 顾客端：互动 DIY 蛋糕工坊（掀盖塞夹心/ins奶油调色/配饰飘落动画）+ 防爆单日历 + 精准算价 + 快递式进度追踪
- * - 商家端：排单看板 + 一键推进状态（首次备料自动扣料）+ BOM 原料缺口采购预警 + 每日简报
+ * 焙单助手 BakeDesk Atelier 前端交互逻辑
+ * - 顾客端：3层现烤风味戚风胚 + 16款双层自由夹心塞料动画 + 6款零踩雷特调一键抄作业
+ *          + ins奶油扫色调色 + 切面透视秀 + 重播仪式感制作 + 严格隐私隔离查单
+ * - 商家端：排单推进 + 药丸百分比水位胶囊墙与一键补货 + 成品拍立得拍照打卡 + 每日简报
  */
 
 const state = {
-  role: "customer",          // customer | merchant
-  custTab: "order",          // order | track
-  merchTab: "orders",        // orders | inventory | brief
+  role: "customer",
+  custTab: "order",
+  merchTab: "orders",
   catalog: null,
   calendar: [],
   summary: null,
   inventoryReport: null,
-  // DIY 定制表单状态（初始为未选夹心的纯毛坯状态，点选夹心即触发掀盖塞料动画！）
+  showAllPills: false,
+  fillingCategory: "all",
+  activeFillingSlot: 0, // 0=下层夹心, 1=上层夹心
   form: {
     delivery_date: "",
     delivery_slot: "下午 14:00-17:00",
     delivery_type: "pickup",
     size_inch: 6,
-    flavor_code: "",         // 空字符串表示当前为纯毛坯戚风胚，触发用户主动选夹心体验
+    sponge_code: "original",
+    fillings: ["", ""], // [第1层下层, 第2层上层] 初始纯毛坯，点选塞入！
+    preset_code: "",
     frosting_color: "ivory",
     addons: [],
     card_text: "",
     allergies: "",
-    hasCoated: false,        // 选过夹心或涂过奶油外衣后变为 true
+    hasCoated: false,
   },
-  isPeeking: false,
+  isCutaway: false,
   latestQuote: null,
   merchDateFilter: "upcoming",
   lastCreatedOrderId: "",
@@ -37,120 +42,10 @@ const state = {
 };
 
 const MY_ORDERS_STORAGE_KEY = "bakedesk_my_order_ids_v1";
-
-function getMyLocalOrderIds() {
-  try {
-    const raw = localStorage.getItem(MY_ORDERS_STORAGE_KEY);
-    const list = JSON.parse(raw || "[]");
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveMyLocalOrderId(orderId) {
-  const list = getMyLocalOrderIds().filter((id) => id !== orderId);
-  list.unshift(orderId);
-  try {
-    localStorage.setItem(MY_ORDERS_STORAGE_KEY, JSON.stringify(list.slice(0, 8)));
-  } catch {
-    // 忽略隐私模式下 localStorage 不可写
-  }
-}
-
-function clearMyLocalOrderIds() {
-  try {
-    localStorage.removeItem(MY_ORDERS_STORAGE_KEY);
-  } catch {
-    // 忽略
-  }
-}
-
-let lidAnimTimer = null;
+let animTimer1 = null;
+let animTimer2 = null;
 let replayTimers = [];
 
-// 灵气星光与糖粉微粒子绽放特效（选夹心/调奶油色/落配饰/重播大片时触发）
-function spawnCakeSparkles(count = 10, palette = ["✦", "✧", "✨", "·"]) {
-  const layer = $("sparkleLayer");
-  if (!layer) return;
-  const colors = ["#d89b48", "#e57a65", "#f3c969", "#c95736", "#d68ba0"];
-  for (let i = 0; i < count; i++) {
-    const el = document.createElement("span");
-    el.className = "sparkle-particle";
-    el.textContent = palette[i % palette.length];
-    el.style.left = `${22 + Math.random() * 56}%`;
-    el.style.top = `${26 + Math.random() * 44}%`;
-    el.style.color = colors[i % colors.length];
-    el.style.animationDelay = `${Math.round(Math.random() * 180)}ms`;
-    el.style.setProperty("--dx-mid", `${Math.round((Math.random() - 0.5) * 32)}px`);
-    el.style.setProperty("--dx-end", `${Math.round((Math.random() - 0.5) * 62)}px`);
-    layer.appendChild(el);
-    setTimeout(() => el.remove(), 1150);
-  }
-}
-
-function triggerFrostingSwirl() {
-  const svg = $("diyCakeSvg");
-  svg.classList.remove("frosting-swirl");
-  void svg.offsetWidth;
-  svg.classList.add("frosting-swirl");
-  spawnCakeSparkles(8, ["✦", "✧", "✨"]);
-}
-
-function replayCeremonyCraft() {
-  replayTimers.forEach((t) => clearTimeout(t));
-  replayTimers = [];
-
-  if (!state.form.flavor_code) {
-    // 若还是纯毛坯，友好帮用户先试演一次 TOP1 爆款「红颜草莓麻薯」
-    const defaultFl = state.catalog?.flavors?.[0];
-    if (defaultFl) {
-      state.form.flavor_code = defaultFl.code;
-      renderCatalogOptions();
-      refreshQuoteAndGuard();
-    }
-  }
-  const flObj = state.catalog?.flavors?.find((f) => f.code === state.form.flavor_code);
-  const savedAddons = [...state.form.addons];
-
-  // Step 0: 先回到纯毛坯戚风状态
-  state.form.hasCoated = false;
-  $("cakeFillingLayer").innerHTML = "";
-  ["addonFruitLayer", "addonMacaronLayer", "addonCrownLayer", "addonCandleLayer", "addonRibbonLayer"].forEach(
-    (id) => ($(id).innerHTML = "")
-  );
-  updateFrostingVisuals();
-  $("cakeActionCaption").textContent = "🎬 仪式感重播：松软毛坯戚风胚就位...";
-
-  // Step 1: 掀盖塞夹心 + 灵气星光
-  replayTimers.push(
-    setTimeout(() => {
-      playStuffFillingAnimation(state.form.flavor_code, flObj?.name || "定制夹心");
-    }, 360)
-  );
-
-  // Step 2: 奶油抹面微光扫色
-  replayTimers.push(
-    setTimeout(() => {
-      triggerFrostingSwirl();
-      const cObj = state.catalog?.frosting_colors?.find((c) => c.code === state.form.frosting_color);
-      $("cakeActionCaption").textContent = `🎨 温柔抹上「${cObj?.name || "动物淡奶油"}」外衣...`;
-    }, 1360)
-  );
-
-  // Step 3: 配饰逐一飘落 + 终场仪式星光
-  replayTimers.push(
-    setTimeout(() => {
-      state.form.addons = savedAddons;
-      renderCakeAddonsSvg();
-      spawnCakeSparkles(14, ["✨", "✦", "✧", "★"]);
-      updateCakePlaqueAndHeader();
-      $("cakeActionCaption").textContent = "✨ 专属定制蛋糕出炉！录屏分享给好友超有仪式感";
-    }, 1880)
-  );
-}
-
-// ---------------- 工具函数 ----------------
 function $(id) {
   return document.getElementById(id);
 }
@@ -199,84 +94,168 @@ function formatDateOffset(offsetDays) {
 }
 
 function getWeekdayLabel(isoDate) {
-  const today = formatDateOffset(0);
-  const tomorrow = formatDateOffset(1);
-  if (isoDate === today) return "今天";
-  if (isoDate === tomorrow) return "明天";
+  if (isoDate === formatDateOffset(0)) return "今天";
+  if (isoDate === formatDateOffset(1)) return "明天";
   const names = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-  const dt = new Date(`${isoDate}T00:00:00`);
-  return names[dt.getDay()];
+  return names[new Date(`${isoDate}T00:00:00`).getDay()];
 }
 
-// ---------------- DIY 互动蛋糕工坊 SVG 动画引擎 ----------------
-function getFlavorFillingSvg(flavorCode) {
-  // 根据不同主流网红夹心绘制鲜活、可“落入毛坯夹层”的 SVG 果粒与酱料
-  if (flavorCode === "strawberry_mochi") {
+function getMyLocalOrderIds() {
+  try {
+    const list = JSON.parse(localStorage.getItem(MY_ORDERS_STORAGE_KEY) || "[]");
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveMyLocalOrderId(orderId) {
+  const list = getMyLocalOrderIds().filter((id) => id !== orderId);
+  list.unshift(orderId);
+  try {
+    localStorage.setItem(MY_ORDERS_STORAGE_KEY, JSON.stringify(list.slice(0, 8)));
+  } catch {
+    // 忽略无痕模式写入受限
+  }
+}
+
+function clearMyLocalOrderIds() {
+  try {
+    localStorage.removeItem(MY_ORDERS_STORAGE_KEY);
+  } catch {
+    // 忽略
+  }
+}
+
+function getSelectedFillingsList() {
+  return state.form.fillings.filter(Boolean);
+}
+
+// ---------------- 灵气粒子与 DIY 三层蛋糕 SVG 动画引擎 ----------------
+function spawnCakeSparkles(count = 10, palette = ["✦", "✧", "✨", "·"]) {
+  const layer = $("sparkleLayer");
+  if (!layer) return;
+  const colors = ["#d89b48", "#e57a65", "#f3c969", "#c95736", "#d68ba0"];
+  for (let i = 0; i < count; i++) {
+    const el = document.createElement("span");
+    el.className = "sparkle-particle";
+    el.textContent = palette[i % palette.length];
+    el.style.left = `${20 + Math.random() * 60}%`;
+    el.style.top = `${22 + Math.random() * 48}%`;
+    el.style.color = colors[i % colors.length];
+    el.style.animationDelay = `${Math.round(Math.random() * 180)}ms`;
+    el.style.setProperty("--dx-mid", `${Math.round((Math.random() - 0.5) * 32)}px`);
+    el.style.setProperty("--dx-end", `${Math.round((Math.random() - 0.5) * 62)}px`);
+    layer.appendChild(el);
+    setTimeout(() => el.remove(), 1150);
+  }
+}
+
+function triggerFrostingSwirl() {
+  const svg = $("diyCakeSvg");
+  svg.classList.remove("frosting-swirl");
+  void svg.offsetWidth;
+  svg.classList.add("frosting-swirl");
+  spawnCakeSparkles(8, ["✦", "✧", "✨"]);
+}
+
+function updateSpongeVisuals() {
+  const sp = state.catalog?.sponges.find((s) => s.code === state.form.sponge_code) || {
+    hex_top: "#FBE3B6",
+    hex_side_a: "#F8DB9F",
+    hex_side_b: "#E4B265",
+    stroke: "#D69E4E",
+    speckle: "#C98F3E",
+  };
+  $("spongeStopA").setAttribute("stop-color", sp.hex_side_a);
+  $("spongeStopB").setAttribute("stop-color", sp.hex_side_b);
+  document.querySelectorAll(".sponge-side").forEach((el) => el.setAttribute("stroke", sp.stroke));
+  document.querySelectorAll(".sponge-top").forEach((el) => {
+    el.setAttribute("fill", sp.hex_top);
+    el.setAttribute("stroke", sp.stroke);
+  });
+  document.querySelectorAll(".sponge-speckle").forEach((el) => el.setAttribute("fill", sp.speckle));
+  if (!state.form.hasCoated) {
+    $("cakeTopSurface").setAttribute("fill", sp.hex_top);
+    $("cakeTopSurface").setAttribute("stroke", sp.stroke);
+  }
+}
+
+function getFillingSvgAtY(fillingCode, baseY) {
+  if (!fillingCode) return "";
+  const fl = state.catalog?.fillings.find((f) => f.code === fillingCode);
+  const col = fl?.color || "#E63946";
+
+  // 针对不同品类渲染辨识度极高的鲜果块、丝滑流心、麻薯或脆珠颗粒
+  if (fillingCode === "strawberry") {
     return `
-      <ellipse class="filling-piece" style="animation-delay:0ms" cx="160" cy="153" rx="71" ry="12" fill="#FFF7F2" stroke="#F6D5D5" stroke-width="1.2"/>
-      <ellipse class="filling-piece" style="animation-delay:50ms" cx="115" cy="154" rx="14" ry="7" fill="#FFFDFC" stroke="#E9D8CE" stroke-width="1"/>
-      <ellipse class="filling-piece" style="animation-delay:90ms" cx="152" cy="156" rx="16" ry="7.5" fill="#FFFDFC" stroke="#E9D8CE" stroke-width="1"/>
-      <ellipse class="filling-piece" style="animation-delay:130ms" cx="195" cy="154" rx="15" ry="7" fill="#FFFDFC" stroke="#E9D8CE" stroke-width="1"/>
-      <path class="filling-piece" style="animation-delay:70ms" d="M 96 151 Q 104 139 112 151 Q 104 160 96 151 Z" fill="#E63946"/>
-      <path class="filling-piece" style="animation-delay:120ms" d="M 130 153 Q 139 140 148 153 Q 139 162 130 153 Z" fill="#EF476F"/>
-      <path class="filling-piece" style="animation-delay:160ms" d="M 168 153 Q 177 140 186 153 Q 177 162 168 153 Z" fill="#E63946"/>
-      <path class="filling-piece" style="animation-delay:200ms" d="M 205 150 Q 213 139 221 150 Q 213 159 205 150 Z" fill="#EF476F"/>
+      <ellipse class="filling-piece" style="animation-delay:0ms" cx="160" cy="${baseY}" rx="71" ry="9" fill="#FFF7F4" stroke="#F4D3D3" stroke-width="1"/>
+      <path class="filling-piece" style="animation-delay:60ms" d="M 97 ${baseY} Q 105 ${baseY - 11} 113 ${baseY} Q 105 ${baseY + 7} 97 ${baseY} Z" fill="#E63946"/>
+      <path class="filling-piece" style="animation-delay:110ms" d="M 131 ${baseY + 2} Q 140 ${baseY - 10} 149 ${baseY + 2} Q 140 ${baseY + 9} 131 ${baseY + 2} Z" fill="#EF476F"/>
+      <path class="filling-piece" style="animation-delay:150ms" d="M 169 ${baseY + 2} Q 178 ${baseY - 10} 187 ${baseY + 2} Q 178 ${baseY + 9} 169 ${baseY + 2} Z" fill="#E63946"/>
+      <path class="filling-piece" style="animation-delay:190ms" d="M 204 ${baseY - 1} Q 212 ${baseY - 11} 220 ${baseY - 1} Q 212 ${baseY + 7} 204 ${baseY - 1} Z" fill="#EF476F"/>
     `;
   }
-  if (flavorCode === "taro_boba") {
+  if (fillingCode === "mango" || fillingCode === "white_peach") {
+    const c1 = fillingCode === "mango" ? "#FFB703" : "#FFB5C5";
+    const c2 = fillingCode === "mango" ? "#FB8500" : "#F28BA8";
+    const bg = fillingCode === "mango" ? "#FFF2C2" : "#FFF0F4";
     return `
-      <ellipse class="filling-piece" style="animation-delay:0ms" cx="160" cy="153" rx="72" ry="12" fill="#C9A7EB" stroke="#B28CD9" stroke-width="1.2"/>
-      <path class="filling-piece" style="animation-delay:60ms" d="M 92 152 Q 112 162 132 153 Q 155 163 178 153 Q 204 162 228 151" fill="none" stroke="#DFC7F7" stroke-width="4" stroke-linecap="round"/>
-      <circle class="filling-piece" style="animation-delay:100ms" cx="110" cy="154" r="4.5" fill="#5D3A6A"/>
-      <circle class="filling-piece" style="animation-delay:130ms" cx="136" cy="157" r="4" fill="#4A2B55"/>
-      <circle class="filling-piece" style="animation-delay:160ms" cx="164" cy="156" r="4.8" fill="#5D3A6A"/>
-      <circle class="filling-piece" style="animation-delay:190ms" cx="190" cy="157" r="4" fill="#4A2B55"/>
-      <circle class="filling-piece" style="animation-delay:220ms" cx="212" cy="153" r="4.2" fill="#5D3A6A"/>
+      <ellipse class="filling-piece" style="animation-delay:0ms" cx="160" cy="${baseY}" rx="71" ry="9" fill="${bg}"/>
+      <rect class="filling-piece" style="animation-delay:55ms" x="98" y="${baseY - 6}" width="16" height="10" rx="3.5" fill="${c1}"/>
+      <rect class="filling-piece" style="animation-delay:100ms" x="128" y="${baseY - 4}" width="17" height="10" rx="3.5" fill="${c2}"/>
+      <rect class="filling-piece" style="animation-delay:145ms" x="160" y="${baseY - 5}" width="17" height="10" rx="3.5" fill="${c1}"/>
+      <rect class="filling-piece" style="animation-delay:185ms" x="195" y="${baseY - 6}" width="16" height="10" rx="3.5" fill="${c2}"/>
     `;
   }
-  if (flavorCode === "mango_sago") {
+  if (fillingCode === "green_grape") {
     return `
-      <ellipse class="filling-piece" style="animation-delay:0ms" cx="160" cy="153" rx="71" ry="12" fill="#FFE8A3" stroke="#F4C44E" stroke-width="1.2"/>
-      <rect class="filling-piece" style="animation-delay:60ms" x="98" y="146" width="16" height="12" rx="4" fill="#FFB703" transform="rotate(-8 106 152)"/>
-      <rect class="filling-piece" style="animation-delay:100ms" x="128" y="148" width="18" height="12" rx="4" fill="#FFA200" transform="rotate(6 137 154)"/>
-      <rect class="filling-piece" style="animation-delay:140ms" x="160" y="147" width="18" height="12" rx="4" fill="#FFB703" transform="rotate(-5 169 153)"/>
-      <rect class="filling-piece" style="animation-delay:180ms" x="196" y="146" width="16" height="12" rx="4" fill="#FFA200" transform="rotate(8 204 152)"/>
-      <circle class="filling-piece" style="animation-delay:120ms" cx="120" cy="156" r="3.5" fill="#FFFDF5" opacity="0.9"/>
-      <circle class="filling-piece" style="animation-delay:170ms" cx="152" cy="157" r="3.5" fill="#FFFDF5" opacity="0.9"/>
-      <circle class="filling-piece" style="animation-delay:210ms" cx="187" cy="156" r="3.5" fill="#FFFDF5" opacity="0.9"/>
+      <ellipse class="filling-piece" style="animation-delay:0ms" cx="160" cy="${baseY}" rx="71" ry="9" fill="#F1FAEC"/>
+      <ellipse class="filling-piece" style="animation-delay:60ms" cx="108" cy="${baseY}" rx="9" ry="6" fill="#90BE6D" stroke="#6E9E4C" stroke-width="1"/>
+      <ellipse class="filling-piece" style="animation-delay:105ms" cx="138" cy="${baseY + 2}" rx="10" ry="6.2" fill="#A7D184" stroke="#6E9E4C" stroke-width="1"/>
+      <ellipse class="filling-piece" style="animation-delay:150ms" cx="172" cy="${baseY + 2}" rx="10" ry="6.2" fill="#90BE6D" stroke="#6E9E4C" stroke-width="1"/>
+      <ellipse class="filling-piece" style="animation-delay:190ms" cx="204" cy="${baseY}" rx="9" ry="6" fill="#A7D184" stroke="#6E9E4C" stroke-width="1"/>
     `;
   }
-  if (flavorCode === "oreo_salted") {
+  if (fillingCode === "blueberry_jam" || fillingCode === "grape_boba") {
+    const dotCol = fillingCode === "blueberry_jam" ? "#3F3D85" : "#A348A6";
+    const bgCol = fillingCode === "blueberry_jam" ? "#CFCFF0" : "#F3D9F4";
     return `
-      <ellipse class="filling-piece" style="animation-delay:0ms" cx="160" cy="153" rx="71" ry="12" fill="#EFEBE6" stroke="#CFC6BC" stroke-width="1.2"/>
-      <circle class="filling-piece" style="animation-delay:60ms" cx="105" cy="152" r="7" fill="#2F2623"/>
-      <circle class="filling-piece" style="animation-delay:100ms" cx="132" cy="156" r="6" fill="#3E322E"/>
-      <circle class="filling-piece" style="animation-delay:130ms" cx="160" cy="154" r="7.5" fill="#261F1C"/>
-      <circle class="filling-piece" style="animation-delay:160ms" cx="188" cy="156" r="6" fill="#3E322E"/>
-      <circle class="filling-piece" style="animation-delay:190ms" cx="212" cy="152" r="6.5" fill="#2F2623"/>
-      <circle class="filling-piece" style="animation-delay:210ms" cx="147" cy="151" r="2.8" fill="#B68A5A"/>
-      <circle class="filling-piece" style="animation-delay:230ms" cx="176" cy="151" r="2.8" fill="#B68A5A"/>
+      <ellipse class="filling-piece" style="animation-delay:0ms" cx="160" cy="${baseY}" rx="71" ry="9" fill="${bgCol}"/>
+      <circle class="filling-piece" style="animation-delay:55ms" cx="104" cy="${baseY}" r="5.5" fill="${dotCol}"/>
+      <circle class="filling-piece" style="animation-delay:85ms" cx="125" cy="${baseY + 2}" r="5" fill="${dotCol}" opacity="0.88"/>
+      <circle class="filling-piece" style="animation-delay:115ms" cx="148" cy="${baseY + 1}" r="5.8" fill="${dotCol}"/>
+      <circle class="filling-piece" style="animation-delay:145ms" cx="172" cy="${baseY + 2}" r="5.2" fill="${dotCol}" opacity="0.9"/>
+      <circle class="filling-piece" style="animation-delay:175ms" cx="195" cy="${baseY + 1}" r="5.5" fill="${dotCol}"/>
+      <circle class="filling-piece" style="animation-delay:200ms" cx="214" cy="${baseY - 1}" r="4.8" fill="${dotCol}" opacity="0.85"/>
     `;
   }
-  if (flavorCode === "pistachio_berry") {
+  if (fillingCode === "pull_mochi") {
     return `
-      <ellipse class="filling-piece" style="animation-delay:0ms" cx="160" cy="153" rx="72" ry="12" fill="#9BC97B" stroke="#75A956" stroke-width="1.2"/>
-      <path class="filling-piece" style="animation-delay:70ms" d="M 96 153 Q 116 144 136 154 Q 160 163 184 154 Q 204 146 224 153" fill="none" stroke="#C9184A" stroke-width="5" stroke-linecap="round"/>
-      <circle class="filling-piece" style="animation-delay:110ms" cx="112" cy="154" r="4.5" fill="#A4133C"/>
-      <circle class="filling-piece" style="animation-delay:150ms" cx="158" cy="156" r="5" fill="#C9184A"/>
-      <circle class="filling-piece" style="animation-delay:190ms" cx="204" cy="154" r="4.5" fill="#A4133C"/>
+      <ellipse class="filling-piece" style="animation-delay:0ms" cx="160" cy="${baseY}" rx="71" ry="9.5" fill="#FFFDFB" stroke="#E5D6C8" stroke-width="1.2"/>
+      <ellipse class="filling-piece" style="animation-delay:70ms" cx="118" cy="${baseY + 1}" rx="18" ry="5.5" fill="#FFFFFF" stroke="#E0CFC0" stroke-width="1"/>
+      <ellipse class="filling-piece" style="animation-delay:130ms" cx="162" cy="${baseY + 2}" rx="20" ry="6" fill="#FFFFFF" stroke="#E0CFC0" stroke-width="1"/>
+      <ellipse class="filling-piece" style="animation-delay:180ms" cx="202" cy="${baseY + 1}" rx="16" ry="5.5" fill="#FFFFFF" stroke="#E0CFC0" stroke-width="1"/>
     `;
   }
-  if (flavorCode === "matcha_chestnut") {
+  if (fillingCode === "oreo_valrhona" || fillingCode === "hazelnut_crunch" || fillingCode === "salted_yolk_floss") {
+    const cMain = col;
+    const cSub = fillingCode === "oreo_valrhona" ? "#1E1816" : fillingCode === "hazelnut_crunch" ? "#543018" : "#F3B63F";
     return `
-      <ellipse class="filling-piece" style="animation-delay:0ms" cx="160" cy="153" rx="72" ry="12" fill="#7EA96B" stroke="#5D874B" stroke-width="1.2"/>
-      <ellipse class="filling-piece" style="animation-delay:70ms" cx="108" cy="153" rx="9" ry="6" fill="#C68634"/>
-      <ellipse class="filling-piece" style="animation-delay:110ms" cx="140" cy="156" rx="10" ry="6.5" fill="#B57526"/>
-      <ellipse class="filling-piece" style="animation-delay:150ms" cx="176" cy="156" rx="10" ry="6.5" fill="#C68634"/>
-      <ellipse class="filling-piece" style="animation-delay:190ms" cx="208" cy="153" rx="9" ry="6" fill="#B57526"/>
+      <ellipse class="filling-piece" style="animation-delay:0ms" cx="160" cy="${baseY}" rx="71" ry="9" fill="${cMain}" opacity="0.28"/>
+      <circle class="filling-piece" style="animation-delay:55ms" cx="105" cy="${baseY}" r="5.5" fill="${cMain}"/>
+      <rect class="filling-piece" style="animation-delay:90ms" x="122" y="${baseY - 4}" width="11" height="8" rx="3" fill="${cSub}"/>
+      <circle class="filling-piece" style="animation-delay:125ms" cx="152" cy="${baseY + 2}" r="6" fill="${cMain}"/>
+      <rect class="filling-piece" style="animation-delay:160ms" x="172" y="${baseY - 4}" width="12" height="8" rx="3" fill="${cSub}"/>
+      <circle class="filling-piece" style="animation-delay:195ms" cx="204" cy="${baseY}" r="5.8" fill="${cMain}"/>
     `;
   }
-  return "";
+
+  // 绵密流心 & 酱料类（荔浦芋泥 / 小山园抹茶流心 / 意式开心果酱 / 焦糖烤布蕾 / 海盐焦糖 / 金枕榴莲）
+  return `
+    <ellipse class="filling-piece" style="animation-delay:0ms" cx="160" cy="${baseY}" rx="72" ry="9.5" fill="${col}" stroke="rgba(0,0,0,0.12)" stroke-width="1"/>
+    <path class="filling-piece" style="animation-delay:90ms" d="M 94 ${baseY} Q 116 ${baseY + 8} 138 ${baseY} Q 160 ${baseY + 8} 182 ${baseY} Q 204 ${baseY + 8} 226 ${baseY}" fill="none" stroke="rgba(255,255,255,0.52)" stroke-width="3.2" stroke-linecap="round"/>
+  `;
 }
 
 function updateFrostingVisuals() {
@@ -293,8 +272,7 @@ function updateFrostingVisuals() {
   if (!state.form.hasCoated) {
     coat.classList.add("uncoated");
     piping.classList.add("uncoated");
-    topSurf.setAttribute("fill", "#FBE2B4");
-    topSurf.setAttribute("stroke", "#E2B26B");
+    updateSpongeVisuals();
     return;
   }
 
@@ -308,120 +286,187 @@ function updateFrostingVisuals() {
   piping.setAttribute("stroke", chosen.stroke);
 }
 
-function playStuffFillingAnimation(flavorCode, flavorName) {
+function playSlotFillingAnimation(slotIdx, fillingCode, fillingName, autoCoat = true) {
   const svg = $("diyCakeSvg");
-  const fillingLayer = $("cakeFillingLayer");
   const caption = $("cakeActionCaption");
 
-  clearTimeout(lidAnimTimer);
-  state.isPeeking = false;
+  // 暂时退出切面透视，让掀盖塞料动作清晰呈现
+  state.isCutaway = false;
+  svg.classList.remove("cutaway-mode");
   $("btnPeekFilling").classList.remove("peeking");
-  $("btnPeekFilling").textContent = "👀 掀开看夹心";
+  $("btnPeekFilling").textContent = "🔪 切面透视";
 
-  // 第 1 步：掀开上层毛坯蛋糕胚
-  svg.classList.remove("lid-bounce");
-  svg.classList.add("lid-open");
-  caption.textContent = `🥣 掀开毛坯胚，正在塞入「${flavorName}」夹心...`;
+  if (slotIdx === 0) {
+    clearTimeout(animTimer1);
+    svg.classList.remove("mid-bounce");
+    svg.classList.add("mid-open");
+    caption.textContent = `🥣 掀开下层戚风胚，正在塞入第 1 层「${fillingName}」...`;
+    setTimeout(() => {
+      $("cakeFillingLayer1").innerHTML = getFillingSvgAtY(fillingCode, 174);
+      spawnCakeSparkles(9, ["✦", "✧", "✨"]);
+    }, 180);
+    animTimer1 = setTimeout(() => {
+      svg.classList.remove("mid-open");
+      svg.classList.add("mid-bounce");
+      if (autoCoat && state.form.fillings[0] && state.form.fillings[1]) {
+        state.form.hasCoated = true;
+        updateFrostingVisuals();
+      }
+      caption.textContent = state.form.fillings[1]
+        ? `✨ 第 1 层已换为「${fillingName}」！点「🔪 切面透视」赏双层断面`
+        : `✨ 第 1 层「${fillingName}」已塞满！再选 1 款塞进第 2 层吧`;
+    }, 760);
+  } else {
+    clearTimeout(animTimer2);
+    svg.classList.remove("lid-bounce");
+    svg.classList.add("lid-open");
+    caption.textContent = `🥣 掀开顶层戚风胚，正在塞入第 2 层「${fillingName}」...`;
+    setTimeout(() => {
+      $("cakeFillingLayer2").innerHTML = getFillingSvgAtY(fillingCode, 141);
+      spawnCakeSparkles(10, ["✦", "✧", "✨"]);
+    }, 180);
+    animTimer2 = setTimeout(() => {
+      svg.classList.remove("lid-open");
+      svg.classList.add("lid-bounce");
+      if (autoCoat) {
+        state.form.hasCoated = true;
+        updateFrostingVisuals();
+        spawnCakeSparkles(8, ["✨", "✧"]);
+      }
+      caption.textContent = `✨ 双层夹心装满并披上奶油外衣！点「🔪 切面透视」看神仙切面`;
+    }, 760);
+  }
+}
 
-  // 第 2 步：夹心从空中“噗通”掉入毛坯夹层 + 绽放灵气星光
-  setTimeout(() => {
-    fillingLayer.innerHTML = getFlavorFillingSvg(flavorCode);
-    spawnCakeSparkles(10, ["✦", "✧", "✨"]);
-  }, 190);
+function replayCeremonyCraft() {
+  replayTimers.forEach((t) => clearTimeout(t));
+  replayTimers = [];
 
-  // 第 3 步：上层盖回轻压回弹 + 披上所选奶油外衣
-  lidAnimTimer = setTimeout(() => {
-    svg.classList.remove("lid-open");
-    svg.classList.add("lid-bounce");
-    state.form.hasCoated = true;
-    updateFrostingVisuals();
-    spawnCakeSparkles(7, ["✧", "✨"]);
-    caption.textContent = `✨ 「${flavorName}」已塞满夹层！点右上角可重播制作或掀开欣赏`;
-  }, 820);
+  if (!state.form.fillings[0] && !state.form.fillings[1]) {
+    // 若还是纯毛坯，友好套用第 1 款 TOP1 特调演示
+    const topPreset = state.catalog?.presets?.[0];
+    if (topPreset) {
+      applyPresetCombo(topPreset, false);
+    }
+  }
+  const f0 = state.form.fillings[0];
+  const f1 = state.form.fillings[1];
+  const f0Obj = state.catalog?.fillings.find((f) => f.code === f0);
+  const f1Obj = state.catalog?.fillings.find((f) => f.code === f1);
+  const savedAddons = [...state.form.addons];
+
+  state.form.hasCoated = false;
+  $("cakeFillingLayer1").innerHTML = "";
+  $("cakeFillingLayer2").innerHTML = "";
+  ["addonFruitLayer", "addonMacaronLayer", "addonCrownLayer", "addonCandleLayer", "addonRibbonLayer"].forEach(
+    (id) => ($(id).innerHTML = "")
+  );
+  updateFrostingVisuals();
+  updateSpongeVisuals();
+  $("cakeActionCaption").textContent = "🎬 仪式感重播：三层现烤风味毛坯胚就位...";
+
+  if (f0) {
+    replayTimers.push(
+      setTimeout(() => {
+        playSlotFillingAnimation(0, f0, f0Obj?.name || "第1层夹心", false);
+      }, 320)
+    );
+  }
+  if (f1) {
+    replayTimers.push(
+      setTimeout(() => {
+        playSlotFillingAnimation(1, f1, f1Obj?.name || "第2层夹心", true);
+      }, 1280)
+    );
+  }
+  replayTimers.push(
+    setTimeout(() => {
+      state.form.hasCoated = true;
+      updateFrostingVisuals();
+      triggerFrostingSwirl();
+      state.form.addons = savedAddons;
+      renderCakeAddonsSvg();
+      spawnCakeSparkles(15, ["✨", "✦", "✧", "★"]);
+      updateCakePlaqueAndHeader();
+      $("cakeActionCaption").textContent = "✨ 专属三层定制蛋糕出炉！点「切面透视」更出片";
+    }, 2250)
+  );
 }
 
 function renderCakeAddonsSvg() {
   const addons = new Set(state.form.addons);
 
-  // 顶部草莓蓝莓瀑布
   $("addonFruitLayer").innerHTML = addons.has("extra_fruit")
     ? `
       <g class="addon-pop" style="animation-delay:0ms">
-        <path d="M 118 106 Q 126 90 134 106 Q 126 113 118 106 Z" fill="#E63946"/>
-        <path d="M 123 95 L 126 99 L 129 95 Z" fill="#2A9D8F"/>
+        <path d="M 118 102 Q 126 86 134 102 Q 126 109 118 102 Z" fill="#E63946"/>
+        <path d="M 123 91 L 126 95 L 129 91 Z" fill="#2A9D8F"/>
       </g>
       <g class="addon-pop" style="animation-delay:70ms">
-        <path d="M 148 103 Q 158 86 168 103 Q 158 111 148 103 Z" fill="#D62828"/>
-        <path d="M 155 91 L 158 96 L 161 91 Z" fill="#2A9D8F"/>
+        <path d="M 148 99 Q 158 82 168 99 Q 158 107 148 99 Z" fill="#D62828"/>
+        <path d="M 155 87 L 158 92 L 161 87 Z" fill="#2A9D8F"/>
       </g>
       <g class="addon-pop" style="animation-delay:140ms">
-        <path d="M 184 106 Q 192 90 200 106 Q 192 113 184 106 Z" fill="#E63946"/>
-        <path d="M 189 95 L 192 99 L 195 95 Z" fill="#2A9D8F"/>
+        <path d="M 184 102 Q 192 86 200 102 Q 192 109 184 102 Z" fill="#E63946"/>
+        <path d="M 189 91 L 192 95 L 195 91 Z" fill="#2A9D8F"/>
       </g>
-      <circle class="addon-pop" style="animation-delay:180ms" cx="140" cy="108" r="5" fill="#3D405B"/>
-      <circle class="addon-pop" style="animation-delay:210ms" cx="176" cy="108" r="5" fill="#3D405B"/>
-      <circle class="addon-pop" style="animation-delay:240ms" cx="110" cy="110" r="4.2" fill="#4A4E69"/>
+      <circle class="addon-pop" style="animation-delay:180ms" cx="140" cy="104" r="5" fill="#3D405B"/>
+      <circle class="addon-pop" style="animation-delay:210ms" cx="176" cy="104" r="5" fill="#3D405B"/>
     `
     : "";
 
-  // 法式马卡龙/珍珠糖围边
   $("addonMacaronLayer").innerHTML = addons.has("macaron_ring")
     ? `
       <g class="addon-pop" style="animation-delay:0ms">
-        <ellipse cx="102" cy="113" rx="9" ry="5.5" fill="#FFB5C2" stroke="#E891A1" stroke-width="1"/>
-        <line x1="94" y1="113" x2="110" y2="113" stroke="#FFF" stroke-width="1.6"/>
+        <ellipse cx="102" cy="109" rx="9" ry="5.5" fill="#FFB5C2" stroke="#E891A1" stroke-width="1"/>
+        <line x1="94" y1="109" x2="110" y2="109" stroke="#FFF" stroke-width="1.6"/>
       </g>
       <g class="addon-pop" style="animation-delay:80ms">
-        <ellipse cx="218" cy="113" rx="9" ry="5.5" fill="#FDE49B" stroke="#E4C16B" stroke-width="1"/>
-        <line x1="210" y1="113" x2="226" y2="113" stroke="#FFF" stroke-width="1.6"/>
+        <ellipse cx="218" cy="109" rx="9" ry="5.5" fill="#FDE49B" stroke="#E4C16B" stroke-width="1"/>
+        <line x1="210" y1="109" x2="226" y2="109" stroke="#FFF" stroke-width="1.6"/>
       </g>
       <g class="addon-pop" style="animation-delay:140ms">
-        <ellipse cx="160" cy="121" rx="9" ry="5" fill="#BCE3C5" stroke="#8FBF9B" stroke-width="1"/>
-        <line x1="152" y1="121" x2="168" y2="121" stroke="#FFF" stroke-width="1.6"/>
+        <ellipse cx="160" cy="117" rx="9" ry="5" fill="#BCE3C5" stroke="#8FBF9B" stroke-width="1"/>
+        <line x1="152" y1="117" x2="168" y2="117" stroke="#FFF" stroke-width="1.6"/>
       </g>
-      <circle class="addon-pop" style="animation-delay:170ms" cx="130" cy="120" r="2.6" fill="#FFF7E8" stroke="#E5C89F"/>
-      <circle class="addon-pop" style="animation-delay:200ms" cx="190" cy="120" r="2.6" fill="#FFF7E8" stroke="#E5C89F"/>
     `
     : "";
 
-  // 复古珍珠小皇冠
   $("addonCrownLayer").innerHTML = addons.has("crown_topper")
     ? `
       <g class="addon-pop">
-        <path d="M 138 98 L 143 74 L 154 88 L 160 69 L 166 88 L 177 74 L 182 98 Z"
+        <path d="M 138 94 L 143 70 L 154 84 L 160 65 L 166 84 L 177 70 L 182 94 Z"
               fill="#F3C969" stroke="#C89226" stroke-width="1.8" stroke-linejoin="round"/>
-        <circle cx="143" cy="73" r="3" fill="#FFFDF7" stroke="#D19D32" stroke-width="1"/>
-        <circle cx="160" cy="68" r="3.6" fill="#FFFDF7" stroke="#D19D32" stroke-width="1"/>
-        <circle cx="177" cy="73" r="3" fill="#FFFDF7" stroke="#D19D32" stroke-width="1"/>
-        <rect x="137" y="96" width="46" height="5" rx="2.5" fill="#E3B146" stroke="#C89226" stroke-width="1"/>
+        <circle cx="143" cy="69" r="3" fill="#FFFDF7" stroke="#D19D32" stroke-width="1"/>
+        <circle cx="160" cy="64" r="3.6" fill="#FFFDF7" stroke="#D19D32" stroke-width="1"/>
+        <circle cx="177" cy="69" r="3" fill="#FFFDF7" stroke="#D19D32" stroke-width="1"/>
+        <rect x="137" y="92" width="46" height="5" rx="2.5" fill="#E3B146" stroke="#C89226" stroke-width="1"/>
       </g>
     `
     : "";
 
-  // 韩系 ins 金色数字蜡烛
   const candleX = addons.has("crown_topper") ? 198 : 160;
   $("addonCandleLayer").innerHTML = addons.has("number_candle")
     ? `
       <g class="addon-pop">
-        <rect x="${candleX - 3.5}" y="68" width="7" height="35" rx="3" fill="#F8D277" stroke="#C99228" stroke-width="1.2"/>
-        <line x1="${candleX - 3}" y1="76" x2="${candleX + 3}" y2="80" stroke="#FFF4D1" stroke-width="1.4"/>
-        <line x1="${candleX - 3}" y1="86" x2="${candleX + 3}" y2="90" stroke="#FFF4D1" stroke-width="1.4"/>
-        <path class="candle-flame" d="M ${candleX} 53 Q ${candleX + 6} 62 ${candleX} 67 Q ${candleX - 6} 62 ${candleX} 53 Z" fill="#FF9F1C"/>
-        <path class="candle-flame" d="M ${candleX} 58 Q ${candleX + 3} 63 ${candleX} 66 Q ${candleX - 3} 63 ${candleX} 58 Z" fill="#FFF3B0"/>
+        <rect x="${candleX - 3.5}" y="64" width="7" height="35" rx="3" fill="#F8D277" stroke="#C99228" stroke-width="1.2"/>
+        <line x1="${candleX - 3}" y1="72" x2="${candleX + 3}" y2="76" stroke="#FFF4D1" stroke-width="1.4"/>
+        <line x1="${candleX - 3}" y1="82" x2="${candleX + 3}" y2="86" stroke="#FFF4D1" stroke-width="1.4"/>
+        <path class="candle-flame" d="M ${candleX} 49 Q ${candleX + 6} 58 ${candleX} 63 Q ${candleX - 6} 58 ${candleX} 49 Z" fill="#FF9F1C"/>
+        <path class="candle-flame" d="M ${candleX} 54 Q ${candleX + 3} 59 ${candleX} 62 Q ${candleX - 3} 59 ${candleX} 54 Z" fill="#FFF3B0"/>
       </g>
     `
     : "";
 
-  // 丝绒蝴蝶结飘带装饰（小红书爆款！）
   $("addonRibbonLayer").innerHTML = addons.has("ribbon_bow")
     ? `
       <g class="addon-pop">
-        <path d="M 86 184 Q 160 198 234 184" fill="none" stroke="#9B2226" stroke-width="6" stroke-linecap="round"/>
-        <path d="M 160 190 Q 142 180 138 193 Q 144 202 160 192 Z" fill="#B52A2E" stroke="#7A181B" stroke-width="1.2"/>
-        <path d="M 160 190 Q 178 180 182 193 Q 176 202 160 192 Z" fill="#B52A2E" stroke="#7A181B" stroke-width="1.2"/>
-        <path d="M 157 193 L 146 212 L 154 210 L 160 195 Z" fill="#9B2226"/>
-        <path d="M 163 193 L 174 212 L 166 210 L 160 195 Z" fill="#9B2226"/>
-        <circle cx="160" cy="191" r="4" fill="#D43D42" stroke="#7A181B" stroke-width="1.2"/>
+        <path d="M 86 193 Q 160 207 234 193" fill="none" stroke="#9B2226" stroke-width="5.5" stroke-linecap="round"/>
+        <path d="M 160 199 Q 142 189 138 202 Q 144 211 160 201 Z" fill="#B52A2E" stroke="#7A181B" stroke-width="1.2"/>
+        <path d="M 160 199 Q 178 189 182 202 Q 176 211 160 201 Z" fill="#B52A2E" stroke="#7A181B" stroke-width="1.2"/>
+        <path d="M 157 202 L 146 220 L 154 218 L 160 204 Z" fill="#9B2226"/>
+        <path d="M 163 202 L 174 220 L 166 218 L 160 204 Z" fill="#9B2226"/>
+        <circle cx="160" cy="200" r="4" fill="#D43D42" stroke="#7A181B" stroke-width="1.2"/>
       </g>
     `
     : "";
@@ -432,20 +477,19 @@ function updateCakePlaqueAndHeader() {
   const plaque = $("cakeCardPlaque");
   if (cardText) {
     plaque.classList.remove("hidden");
-    const clipped = cardText.length > 12 ? `${cardText.slice(0, 11)}…` : cardText;
-    $("cakeCardTextSvg").textContent = clipped;
+    $("cakeCardTextSvg").textContent = cardText.length > 12 ? `${cardText.slice(0, 11)}…` : cardText;
   } else {
     plaque.classList.add("hidden");
   }
 
-  const sizeObj = state.catalog?.sizes.find((s) => s.size_inch === state.form.size_inch);
-  const flavorObj = state.catalog?.flavors.find((f) => f.code === state.form.flavor_code);
-  const colorObj = state.catalog?.frosting_colors.find((c) => c.code === state.form.frosting_color);
-
-  if (flavorObj) {
-    $("diyLiveSpec").textContent = `${sizeObj?.size_inch || 6}寸 · ${flavorObj.name} · ${colorObj?.name || ""}`;
+  const spObj = state.catalog?.sponges.find((s) => s.code === state.form.sponge_code);
+  const fList = getSelectedFillingsList().map(
+    (code) => state.catalog?.fillings.find((f) => f.code === code)?.name || code
+  );
+  if (fList.length) {
+    $("diyLiveSpec").textContent = `${state.form.size_inch}寸 ${spObj?.name || ""} · ${fList.join(" + ")}`;
   } else {
-    $("diyLiveSpec").textContent = `${sizeObj?.size_inch || 6}寸毛坯戚风胚 · 请点选夹心塞入`;
+    $("diyLiveSpec").textContent = `${state.form.size_inch}寸 ${spObj?.name || "毛坯戚风胚"} · 请选双层夹心`;
   }
 
   const svg = $("diyCakeSvg");
@@ -453,7 +497,39 @@ function updateCakePlaqueAndHeader() {
   svg.classList.add(`size-${state.form.size_inch}`);
 }
 
-// ---------------- 顾客端表单渲染与实时算价 ----------------
+// ---------------- 顾客端选项渲染（6特调 + 4胚体 + 16自由夹心 + 5色 + 5配件） ----------------
+function applyPresetCombo(preset, animate = true) {
+  state.form.preset_code = preset.code;
+  state.form.sponge_code = preset.sponge_code;
+  state.form.fillings = [preset.fillings[0] || "", preset.fillings[1] || ""];
+  state.form.frosting_color = preset.frosting_color || "ivory";
+  state.activeFillingSlot = 1;
+  updateSpongeVisuals();
+  renderCatalogOptions();
+  updateCakePlaqueAndHeader();
+  refreshQuoteAndGuard();
+  if (animate) {
+    replayCeremonyCraft();
+  }
+}
+
+function renderFillingSlotsBar() {
+  for (let i = 0; i < 2; i++) {
+    const box = $(`slotBox${i}`);
+    const label = $(`slotLabel${i}`);
+    const code = state.form.fillings[i];
+    const obj = state.catalog?.fillings.find((f) => f.code === code);
+    box.classList.toggle("active", state.activeFillingSlot === i);
+    box.classList.toggle("filled", Boolean(obj));
+    if (obj) {
+      const extra = Number(obj.extra_by_size?.[state.form.size_inch] || 0);
+      label.innerHTML = `<span class="filling-dot" style="background:${obj.color}"></span>${escapeHtml(obj.name)}${extra > 0 ? ` (+¥${extra})` : ""}`;
+    } else {
+      label.textContent = i === 0 ? "点下方选第 1 层夹心" : "点下方选第 2 层夹心";
+    }
+  }
+}
+
 function renderCalendar() {
   const grid = $("calendarGrid");
   if (!state.calendar.length) {
@@ -462,7 +538,6 @@ function renderCalendar() {
   }
   const needed = state.catalog?.sizes.find((s) => s.size_inch === state.form.size_inch)?.capacity_cost ?? 1.0;
 
-  // 若未选日期，自动选中第一个放得下当前尺寸的日期
   if (!state.form.delivery_date) {
     const firstOk = state.calendar.find((d) => d.remaining_points + 1e-9 >= needed);
     if (firstOk) state.form.delivery_date = firstOk.date;
@@ -472,11 +547,7 @@ function renderCalendar() {
     .map((day) => {
       const canFit = day.remaining_points + 1e-9 >= needed;
       const isFull = !canFit;
-      const cls = [
-        "cal-day-btn",
-        isFull ? "full" : day.load_level,
-        state.form.delivery_date === day.date ? "selected" : "",
-      ]
+      const cls = ["cal-day-btn", isFull ? "full" : day.load_level, state.form.delivery_date === day.date ? "selected" : ""]
         .filter(Boolean)
         .join(" ");
       const capText = isFull
@@ -489,8 +560,7 @@ function renderCalendar() {
           <span class="cal-weekday">${getWeekdayLabel(day.date)}</span>
           <span class="cal-md">${day.date.slice(5)}</span>
           <span class="cal-cap ${isFull ? "full" : day.load_level}">${capText}</span>
-        </button>
-      `;
+        </button>`;
     })
     .join("");
 
@@ -507,41 +577,27 @@ function renderCatalogOptions() {
   const cat = state.catalog;
   if (!cat) return;
 
-  // 交付时段
-  $("slotPills").innerHTML = cat.delivery_slots
+  // 1. 纠结党 6 款热门零踩雷特调
+  $("presetGrid").innerHTML = cat.presets
     .map(
-      (slot) => `
-      <button type="button" class="pill-btn ${state.form.delivery_slot === slot ? "selected" : ""}" data-slot="${escapeHtml(slot)}">
-        ${escapeHtml(slot)}
+      (p) => `
+      <button type="button" class="preset-card ${state.form.preset_code === p.code ? "selected" : ""}" data-preset="${p.code}">
+        <div class="preset-title-row">
+          <span class="preset-name">${escapeHtml(p.name)}</span>
+          <span class="opt-tag ${p.badge.includes("坚果") ? "nut" : ""}">${escapeHtml(p.badge)}</span>
+        </div>
+        <span class="opt-desc">${escapeHtml(p.desc)}</span>
       </button>`
     )
     .join("");
-  $("slotPills").querySelectorAll("[data-slot]").forEach((btn) => {
+  $("presetGrid").querySelectorAll("[data-preset]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      state.form.delivery_slot = btn.dataset.slot;
-      renderCatalogOptions();
+      const p = cat.presets.find((x) => x.code === btn.dataset.preset);
+      if (p) applyPresetCombo(p, true);
     });
   });
 
-  // 交付方式
-  $("deliveryTypePills").innerHTML = cat.delivery_types
-    .map(
-      (dt) => `
-      <button type="button" class="pill-btn ${state.form.delivery_type === dt.code ? "selected" : ""}" data-dtype="${dt.code}">
-        ${escapeHtml(dt.name)}${dt.fee > 0 ? ` (+¥${dt.fee})` : " (免费)"}
-      </button>`
-    )
-    .join("");
-  $("deliveryTypePills").querySelectorAll("[data-dtype]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.form.delivery_type = btn.dataset.dtype;
-      $("addressFieldWrap").classList.toggle("hidden", state.form.delivery_type !== "campus_delivery");
-      renderCatalogOptions();
-      refreshQuoteAndGuard();
-    });
-  });
-
-  // 尺寸卡片
+  // 2. 尺寸选择
   $("sizeGrid").innerHTML = cat.sizes
     .map(
       (sz) => `
@@ -550,7 +606,7 @@ function renderCatalogOptions() {
           <span class="opt-title">${sz.size_inch}寸</span>
           <span class="opt-price">¥${sz.base_price}</span>
         </div>
-        <span class="opt-desc">${escapeHtml(sz.label.replace(/^\d寸/, ""))} · 占${sz.capacity_cost}产能点</span>
+        <span class="opt-desc">${escapeHtml(sz.label.replace(/^\d寸/, ""))} · 占${sz.capacity_cost}点</span>
       </button>`
     )
     .join("");
@@ -561,43 +617,91 @@ function renderCatalogOptions() {
       renderCatalogOptions();
       renderCalendar();
       refreshQuoteAndGuard();
-      $("cakeActionCaption").textContent = `📏 已切换为 ${state.form.size_inch} 寸戚风胚大小`;
+      $("cakeActionCaption").textContent = `📏 已切换为 ${state.form.size_inch} 寸现烤戚风胚`;
     });
   });
 
-  // 6 款主流网红夹心卡片
-  $("flavorGrid").innerHTML = cat.flavors
+  // 3. 4 款现烤风味蛋糕胚
+  $("spongeGrid").innerHTML = cat.sponges
     .map(
-      (fl) => `
-      <button type="button" class="opt-card ${state.form.flavor_code === fl.code ? "selected" : ""}" data-flavor="${fl.code}">
+      (sp) => `
+      <button type="button" class="opt-card ${state.form.sponge_code === sp.code ? "selected" : ""}" data-sponge="${sp.code}">
         <div class="opt-title-row">
-          <span class="opt-title">${escapeHtml(fl.name)}</span>
-          <span class="opt-price">+¥${fl.extra_price}</span>
+          <span class="opt-title" style="display:inline-flex;align-items:center;gap:6px;">
+            <span class="filling-dot" style="background:${sp.hex_side_a}"></span>
+            ${escapeHtml(sp.name)}
+          </span>
+          <span class="opt-price">${sp.extra_price > 0 ? `+¥${sp.extra_price}` : "默认"}</span>
         </div>
-        <span class="opt-desc">${escapeHtml(fl.desc)}</span>
-        ${
-          fl.contains_nuts
-            ? `<span class="opt-tag nut">🥜 含坚果</span>`
-            : fl.tag
-            ? `<span class="opt-tag">${escapeHtml(fl.tag)}</span>`
-            : ""
-        }
+        <span class="opt-desc">${escapeHtml(sp.desc)}</span>
       </button>`
     )
     .join("");
-  $("flavorGrid").querySelectorAll("[data-flavor]").forEach((btn) => {
+  $("spongeGrid").querySelectorAll("[data-sponge]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const code = btn.dataset.flavor;
-      const flObj = cat.flavors.find((f) => f.code === code);
-      state.form.flavor_code = code;
+      state.form.sponge_code = btn.dataset.sponge;
+      state.form.preset_code = "";
+      updateSpongeVisuals();
+      spawnCakeSparkles(7, ["✦", "✧"]);
       renderCatalogOptions();
       updateCakePlaqueAndHeader();
-      playStuffFillingAnimation(code, flObj?.name || "");
+      refreshQuoteAndGuard();
+      const spObj = cat.sponges.find((s) => s.code === state.form.sponge_code);
+      $("cakeActionCaption").textContent = `🍞 三层毛坯胚已切换为「${spObj?.name || ""}」`;
+    });
+  });
+
+  // 4. 16 款双层自由夹心（按所选尺寸动态显示加价）
+  renderFillingSlotsBar();
+  const visibleFillings =
+    state.fillingCategory === "all"
+      ? cat.fillings
+      : cat.fillings.filter((f) => f.category === state.fillingCategory);
+
+  $("fillingGrid").innerHTML = visibleFillings
+    .map((fl) => {
+      const extra = Number(fl.extra_by_size?.[state.form.size_inch] || 0);
+      const inSlot0 = state.form.fillings[0] === fl.code;
+      const inSlot1 = state.form.fillings[1] === fl.code;
+      const selected = inSlot0 || inSlot1;
+      const slotBadge = inSlot0 && inSlot1 ? "双层已选" : inSlot0 ? "第1层" : inSlot1 ? "第2层" : "";
+      return `
+        <button type="button" class="opt-card ${selected ? "selected" : ""}" data-filling="${fl.code}">
+          <div class="opt-title-row">
+            <span class="opt-title" style="display:inline-flex;align-items:center;gap:5px;">
+              <span class="filling-dot" style="background:${fl.color}"></span>
+              ${escapeHtml(fl.name)}
+            </span>
+            <span class="opt-price">${extra > 0 ? `+¥${extra}` : "免费选"}</span>
+          </div>
+          <span class="opt-desc">${escapeHtml(fl.desc)}</span>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:2px;">
+            ${slotBadge ? `<span class="opt-tag">${slotBadge}</span>` : ""}
+            ${fl.contains_nuts ? `<span class="opt-tag nut">🥜 含坚果</span>` : ""}
+          </div>
+        </button>`;
+    })
+    .join("");
+
+  $("fillingGrid").querySelectorAll("[data-filling]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const code = btn.dataset.filling;
+      const flObj = cat.fillings.find((f) => f.code === code);
+      const targetSlot = state.activeFillingSlot;
+      state.form.fillings[targetSlot] = code;
+      state.form.preset_code = "";
+      // 自动引导下一个空槽位
+      if (targetSlot === 0 && !state.form.fillings[1]) {
+        state.activeFillingSlot = 1;
+      }
+      renderCatalogOptions();
+      updateCakePlaqueAndHeader();
+      playSlotFillingAnimation(targetSlot, code, flObj?.name || "", true);
       refreshQuoteAndGuard();
     });
   });
 
-  // 奶油抹面色系
+  // 5. 奶油抹面色系
   $("frostingColorRow").innerHTML = cat.frosting_colors
     .map(
       (c) => `
@@ -613,14 +717,13 @@ function renderCatalogOptions() {
       state.form.hasCoated = true;
       updateFrostingVisuals();
       triggerFrostingSwirl();
-      updateCakePlaqueAndHeader();
       renderCatalogOptions();
       const cObj = cat.frosting_colors.find((c) => c.code === state.form.frosting_color);
       $("cakeActionCaption").textContent = `🎨 奶油外衣已调色为「${cObj?.name || ""}」`;
     });
   });
 
-  // DIY 配件多选卡片
+  // 6. DIY 配件
   $("addonGrid").innerHTML = cat.addons
     .map((ad) => {
       const picked = state.form.addons.includes(ad.code);
@@ -650,6 +753,39 @@ function renderCatalogOptions() {
       refreshQuoteAndGuard();
     });
   });
+
+  // 7. 交付时段 & 方式
+  $("slotPills").innerHTML = cat.delivery_slots
+    .map(
+      (slot) => `
+      <button type="button" class="pill-btn ${state.form.delivery_slot === slot ? "selected" : ""}" data-slot="${escapeHtml(slot)}">
+        ${escapeHtml(slot)}
+      </button>`
+    )
+    .join("");
+  $("slotPills").querySelectorAll("[data-slot]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.form.delivery_slot = btn.dataset.slot;
+      renderCatalogOptions();
+    });
+  });
+
+  $("deliveryTypePills").innerHTML = cat.delivery_types
+    .map(
+      (dt) => `
+      <button type="button" class="pill-btn ${state.form.delivery_type === dt.code ? "selected" : ""}" data-dtype="${dt.code}">
+        ${escapeHtml(dt.name)}${dt.fee > 0 ? ` (+¥${dt.fee})` : " (免费)"}
+      </button>`
+    )
+    .join("");
+  $("deliveryTypePills").querySelectorAll("[data-dtype]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.form.delivery_type = btn.dataset.dtype;
+      $("addressFieldWrap").classList.toggle("hidden", state.form.delivery_type !== "campus_delivery");
+      renderCatalogOptions();
+      refreshQuoteAndGuard();
+    });
+  });
 }
 
 async function refreshQuoteAndGuard() {
@@ -658,7 +794,6 @@ async function refreshQuoteAndGuard() {
   const stageCard = $("diyStageCard");
   const submitBtn = $("btnSubmitOrder");
 
-  // 忌口安心贴纸更新
   const allergyText = state.form.allergies.trim();
   if (allergyText) {
     ribbonEl.classList.remove("hidden", "conflict");
@@ -667,12 +802,14 @@ async function refreshQuoteAndGuard() {
     ribbonEl.classList.add("hidden");
   }
 
-  // 如果还没选夹心（毛坯状态）
-  if (!state.form.flavor_code) {
+  const chosenFillings = getSelectedFillingsList();
+  if (!chosenFillings.length) {
     const baseSize = state.catalog?.sizes.find((s) => s.size_inch === state.form.size_inch);
-    $("quoteTotalPrice").textContent = baseSize ? `${baseSize.base_price}起` : "--";
-    $("quoteDepositTag").textContent = "请先选夹心";
-    $("quoteBreakdownText").textContent = "点选上方任意一款网红夹心，立刻塞入毛坯胚并实时精准核价";
+    const spObj = state.catalog?.sponges.find((s) => s.code === state.form.sponge_code);
+    const startPrice = (baseSize?.base_price || 158) + (spObj?.extra_price || 0);
+    $("quoteTotalPrice").textContent = `${startPrice}起`;
+    $("quoteDepositTag").textContent = "请选夹心";
+    $("quoteBreakdownText").textContent = "任选 1–2 层夹心，或点击热门特调一键抄作业";
     guardEl.classList.add("hidden");
     stageCard.classList.remove("danger-flash");
     submitBtn.disabled = false;
@@ -684,7 +821,8 @@ async function refreshQuoteAndGuard() {
       method: "POST",
       body: JSON.stringify({
         size_inch: state.form.size_inch,
-        flavor_code: state.form.flavor_code,
+        sponge_code: state.form.sponge_code,
+        fillings: chosenFillings,
         addons: state.form.addons,
         delivery_type: state.form.delivery_type,
         allergies: allergyText,
@@ -694,12 +832,13 @@ async function refreshQuoteAndGuard() {
     $("quoteTotalPrice").textContent = quote.total_price.toFixed(0);
     $("quoteDepositTag").textContent = `定金 ¥${quote.deposit_required.toFixed(0)}`;
     const bd = quote.breakdown;
-    const parts = [`${quote.size_inch}寸 ¥${bd.base_price}`, `夹心 +¥${bd.flavor_extra}`];
+    const parts = [`${quote.size_inch}寸 ¥${bd.base_price}`];
+    if (bd.sponge_extra > 0) parts.push(`风味胚 +¥${bd.sponge_extra}`);
+    if (bd.fillings_extra > 0) parts.push(`特选夹心 +¥${bd.fillings_extra}`);
     if (bd.addons_total > 0) parts.push(`配件 +¥${bd.addons_total}`);
     if (bd.delivery_fee > 0) parts.push(`配送 +¥${bd.delivery_fee}`);
     $("quoteBreakdownText").textContent = parts.join(" · ");
 
-    // 检查当前所选日期是否放得下该尺寸
     const pickedDay = state.calendar.find((d) => d.date === state.form.delivery_date);
     let blockMsg = quote.allergy_conflict_warning || "";
     if (!blockMsg && pickedDay && pickedDay.remaining_points + 1e-9 < quote.capacity_cost) {
@@ -728,9 +867,10 @@ async function refreshQuoteAndGuard() {
 
 async function handleCustomerSubmit(e) {
   e.preventDefault();
-  if (!state.form.flavor_code) {
-    showToast("请先挑选一款网红夹心塞进蛋糕哦 🍓", "warn");
-    $("flavorGrid").scrollIntoView({ behavior: "smooth", block: "center" });
+  const chosenFillings = getSelectedFillingsList();
+  if (!chosenFillings.length) {
+    showToast("请至少选择 1 层夹心塞进蛋糕，或点上方热门特调一键抄作业 🍓", "warn");
+    $("fillingSlotsBar").scrollIntoView({ behavior: "smooth", block: "center" });
     return;
   }
   if (!state.form.delivery_date) {
@@ -764,7 +904,9 @@ async function handleCustomerSubmit(e) {
         delivery_type: state.form.delivery_type,
         delivery_address: deliveryAddress,
         size_inch: state.form.size_inch,
-        flavor_code: state.form.flavor_code,
+        sponge_code: state.form.sponge_code,
+        fillings: chosenFillings,
+        preset_code: state.form.preset_code || null,
         frosting_color: state.form.frosting_color,
         addons: state.form.addons,
         card_text: $("inputCardText").value.trim(),
@@ -778,13 +920,13 @@ async function handleCustomerSubmit(e) {
     saveMyLocalOrderId(created.id);
     $("modalOrderId").textContent = created.id;
     $("modalOrderSummary").innerHTML = `
-      <div><strong>定制内容：</strong>${created.size_inch}寸 ${escapeHtml(created.flavor_name)}（${escapeHtml(created.frosting_color_name)}）</div>
+      <div><strong>定制配方：</strong>${created.size_inch}寸 ${escapeHtml(created.flavor_name)}（${escapeHtml(created.frosting_color_name)}）</div>
       <div><strong>交付时间：</strong>${created.delivery_date} ${escapeHtml(created.delivery_slot)}</div>
       <div><strong>金额确认：</strong>总价 ¥${created.total_price}（定金 ¥${created.deposit_paid}）</div>
       ${created.allergies ? `<div class="text-danger"><strong>已红标忌口：</strong>${escapeHtml(created.allergies)}</div>` : ""}
     `;
     $("orderSuccessModal").classList.remove("hidden");
-    showToast(`下单成功！订单号 ${created.id}`, "success");
+    showToast(`下单成功！专属订单号 ${created.id}`, "success");
     await syncAllData(true);
   } catch (err) {
     showToast(err.message, "error");
@@ -806,10 +948,7 @@ function renderMyLocalOrdersBar() {
   }
   wrap.classList.remove("hidden");
   btns.innerHTML = ids
-    .map(
-      (id) =>
-        `<button type="button" class="chip-btn" data-my-order-id="${escapeHtml(id)}">🎂 ${escapeHtml(id)}</button>`
-    )
+    .map((id) => `<button type="button" class="chip-btn" data-my-order-id="${escapeHtml(id)}">🎂 ${escapeHtml(id)}</button>`)
     .join("");
   btns.querySelectorAll("[data-my-order-id]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -900,7 +1039,7 @@ async function trackCustomerOrder(paramsObj) {
         const polaroidHtml = o.finished_photo_url
           ? `
             <div class="polaroid-wrap">
-              <div class="polaroid-card" data-open-lightbox="${escapeHtml(o.finished_photo_url)}" data-caption="${escapeHtml(o.card_text || `${o.size_inch}寸 ${o.flavor_name}`)} · ${escapeHtml(o.delivery_date)}">
+              <div class="polaroid-card" data-open-lightbox="${escapeHtml(o.finished_photo_url)}" data-caption="${escapeHtml(o.card_text || o.flavor_name)} · ${escapeHtml(o.delivery_date)}">
                 <div class="polaroid-tape"></div>
                 <img class="polaroid-img" src="${escapeHtml(o.finished_photo_url)}" alt="新鲜出炉成品实拍" />
                 <div class="polaroid-caption">📸 出炉实拍 · ${escapeHtml(o.card_text || o.flavor_name)}</div>
@@ -937,31 +1076,34 @@ async function trackCustomerOrder(paramsObj) {
       .join("");
 
     container.querySelectorAll("[data-open-lightbox]").forEach((card) => {
-      card.addEventListener("click", () => {
-        openLightbox(card.dataset.openLightbox, card.dataset.caption);
-      });
+      card.addEventListener("click", () => openLightbox(card.dataset.openLightbox, card.dataset.caption));
     });
   } catch (err) {
     container.innerHTML = `<div class="empty-state">查询失败：${escapeHtml(err.message)}</div>`;
   }
 }
 
-// ---------------- 商家端：经营总览、排单推进、存货补料与简报 ----------------
+// ---------------- 商家端：经营总览、排单推进、💊药丸水位胶囊补货与简报 ----------------
+function computeStockPercent(ing) {
+  // 浅显直观的满仓基准：取「待做订单总需 + 安全库存」与「安全库存×2.2」中的较大值作为 100%
+  const fullRef = Math.max(ing.needed_qty + ing.safety_threshold, ing.safety_threshold * 2.2, 1);
+  const pct = Math.round((ing.stock_qty / fullRef) * 100);
+  return Math.max(4, Math.min(100, pct));
+}
+
 function renderMerchantSummary() {
   const s = state.summary;
   if (!s) return;
 
   const tc = s.today_capacity;
   $("kpiTodayCap").textContent = `${tc.used_points} / ${tc.max_points} 点`;
-  const tPct = Math.min(100, Math.round(tc.usage_ratio * 100));
-  $("kpiTodayCapBar").style.width = `${tPct}%`;
+  $("kpiTodayCapBar").style.width = `${Math.min(100, Math.round(tc.usage_ratio * 100))}%`;
   $("kpiTodayCapBar").className = `progress-fill ${tc.load_level === "full" ? "danger" : tc.load_level === "tight" ? "warn" : ""}`;
   $("kpiTodayOrders").textContent = `今日有效 ${s.today_orders} 单 · 近30天营收 ¥${s.recent_30d_revenue}`;
 
   const mc = s.tomorrow_capacity;
   $("kpiTomorrowCap").textContent = `${mc.used_points} / ${mc.max_points} 点`;
-  const mPct = Math.min(100, Math.round(mc.usage_ratio * 100));
-  $("kpiTomorrowCapBar").style.width = `${mPct}%`;
+  $("kpiTomorrowCapBar").style.width = `${Math.min(100, Math.round(mc.usage_ratio * 100))}%`;
   $("kpiTomorrowCapBar").className = `progress-fill ${mc.load_level === "full" ? "danger" : mc.load_level === "tight" ? "warn" : ""}`;
   $("kpiTomorrowStatus").textContent = `${mc.load_label}（${mc.order_count} 单待制作）`;
 
@@ -969,12 +1111,11 @@ function renderMerchantSummary() {
   $("kpiShortageCount").textContent = String(s.critical_shortages);
   $("kpiRestockCost").textContent =
     s.critical_shortages > 0
-      ? `预计采购 ¥${s.estimated_purchase_cost} · 点击去补料`
+      ? `预计采购 ¥${s.estimated_purchase_cost} · 点击看红药丸补货`
       : s.low_stock_items > 0
       ? `${s.low_stock_items} 项库存偏低，点击查看`
-      : "当前冰箱库存充足 ✓";
+      : "所有原料药丸均为绿色充足 ✓";
 
-  // 顶部与 Tab 红色提醒角标
   const badge = $("merchantAlertBadge");
   const invBadge = $("invTabBadge");
   if (s.critical_shortages > 0) {
@@ -1018,11 +1159,7 @@ async function loadMerchantOrders() {
     }
 
     if (!orders.length) {
-      listEl.innerHTML = `
-        <div class="empty-state" style="grid-column:1/-1;">
-          <div class="empty-emoji">📋</div>
-          <p>当前筛选条件下没有订单</p>
-        </div>`;
+      listEl.innerHTML = `<div class="empty-state" style="grid-column:1/-1;"><div class="empty-emoji">📋</div><p>当前筛选条件下没有订单</p></div>`;
       return;
     }
 
@@ -1112,16 +1249,13 @@ async function loadMerchantOrders() {
 
     listEl.querySelectorAll("[data-upload-photo-id]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const oid = btn.dataset.uploadPhotoId;
-        const found = orders.find((x) => x.id === oid);
+        const found = orders.find((x) => x.id === btn.dataset.uploadPhotoId);
         if (found) openPhotoUploadModal(found);
       });
     });
 
     listEl.querySelectorAll("[data-open-lightbox]").forEach((img) => {
-      img.addEventListener("click", () => {
-        openLightbox(img.dataset.openLightbox, img.dataset.caption);
-      });
+      img.addEventListener("click", () => openLightbox(img.dataset.openLightbox, img.dataset.caption));
     });
 
     listEl.querySelectorAll("[data-cancel-id]").forEach((btn) => {
@@ -1149,85 +1283,114 @@ async function loadMerchantInventory() {
   try {
     const report = await apiFetch(`/api/inventory?target_date=${formatDateOffset(0)}&days_ahead=2`);
     state.inventoryReport = report;
-    $("restockWindowDesc").textContent = `统计窗口 ${report.window_start} ~ ${report.window_end}（共 ${report.pending_orders_count} 笔待备料订单）· 预计采购合计 ¥${report.estimated_purchase_cost}`;
+    $("restockWindowDesc").textContent =
+      `统计窗口 ${report.window_start} ~ ${report.window_end}（${report.pending_orders_count} 笔待备料单）· 红色药丸急需补货（${report.critical_count} 项），预计采买合计 ¥${report.estimated_purchase_cost}`;
 
     const hero = $("restockHeroBox");
-    const cards = $("purchaseListCards");
-    if (!report.purchase_list.length) {
-      hero.classList.add("all-ok");
-      cards.innerHTML = `<div class="empty-state" style="grid-column:1/-1;border-style:solid;border-color:#b7e4ca;">🎉 未来 2 天所有原料库存充足，无需紧急补货！</div>`;
-    } else {
-      hero.classList.remove("all-ok");
-      cards.innerHTML = report.purchase_list
-        .map(
-          (item) => `
-          <div class="purchase-card ${item.status}">
-            <div class="purchase-card-head">
-              <strong>${escapeHtml(item.name)}</strong>
-              <span class="inv-pill ${item.status}">${item.shortage_qty > 0 ? `缺 ${item.shortage_qty}${item.unit}` : "偏低"}</span>
-            </div>
-            <div class="muted-text">
-              冰箱现有 <strong>${item.current_stock}${item.unit}</strong> · 待做需 <strong>${item.needed_qty}${item.unit}</strong>
-            </div>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;">
-              <span style="font-size:12.5px;font-weight:700;color:var(--primary);">建议买 ${item.recommended_buy_qty}${item.unit} (≈¥${item.estimated_cost})</span>
-              <button type="button" class="advance-btn" data-quick-restock="${item.code}" data-qty="${item.recommended_buy_qty}" data-name="${escapeHtml(item.name)}">+ 一键入库</button>
-            </div>
-          </div>`
-        )
-        .join("");
+    hero.classList.toggle("all-ok", report.critical_count === 0 && report.low_count === 0);
 
-      cards.querySelectorAll("[data-quick-restock]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          const code = btn.dataset.quickRestock;
-          const qty = Number(btn.dataset.qty);
-          const name = btn.dataset.name;
-          btn.disabled = true;
-          try {
-            await apiFetch("/api/inventory/restock", {
-              method: "POST",
-              body: JSON.stringify({ ingredient_code: code, add_qty: qty, reason: "按预警清单一键采购入库" }),
-            });
-            showToast(`✅ ${name} 已入库 +${qty}，缺口已实时更新！`, "success");
-            await syncAllData(true);
-          } catch (err) {
-            showToast(err.message, "error");
-            btn.disabled = false;
-          }
-        });
+    // 优先展示红/橙预警及未来2天有需求的重点原料药丸；可一键切换展开全部 29 项
+    const pillItems = state.showAllPills
+      ? report.ingredients
+      : report.ingredients.filter((i) => i.status !== "ok" || i.needed_qty > 0).slice(0, 12);
+    const displayPills = pillItems.length ? pillItems : report.ingredients.slice(0, 8);
+
+    $("btnToggleAllPills").textContent = state.showAllPills
+      ? "只看重点与预警原料"
+      : `展开全部原料 (${report.ingredients.length})`;
+
+    const pillGrid = $("pillGaugeGrid");
+    pillGrid.innerHTML = displayPills
+      .map((ing) => {
+        const pct = computeStockPercent(ing);
+        const level = ing.status === "critical" ? "critical" : ing.status === "low" || pct < 45 ? "low" : "ok";
+        const statusShort =
+          ing.status === "critical"
+            ? `🚨 缺 ${ing.shortage_qty}${ing.unit} · 快补货`
+            : ing.status === "low"
+            ? `⚠️ 偏低建议补`
+            : `✓ 充足`;
+        const quickQty = ing.recommended_buy_qty > 0 ? ing.recommended_buy_qty : ing.unit === "g" ? 300 : 3;
+        return `
+          <div class="pill-gauge-card ${level}">
+            <div class="pill-gauge-top">
+              <span class="pill-gauge-name">${escapeHtml(ing.name)}</span>
+              <span class="muted-text" style="font-size:11.5px;">现 ${ing.stock_qty}${escapeHtml(ing.unit)} / 需 ${ing.needed_qty}${escapeHtml(ing.unit)}</span>
+            </div>
+            <div class="pill-capsule ${level}" title="剩余水位 ${pct}%">
+              <div class="pill-fill ${level}" style="width:${pct}%"></div>
+              <span class="pill-capsule-pct">剩 ${pct}%</span>
+              <span class="pill-capsule-status ${level}">${statusShort}</span>
+            </div>
+            <div class="pill-gauge-foot">
+              <span class="muted-text">
+                ${
+                  ing.recommended_buy_qty > 0
+                    ? `建议补 <strong style="color:var(--primary)">+${ing.recommended_buy_qty}${escapeHtml(ing.unit)}</strong> (≈¥${ing.estimated_cost})`
+                    : `安全线 ${ing.safety_threshold}${escapeHtml(ing.unit)} · 状态健康`
+                }
+              </span>
+              <button type="button" class="${level === "critical" ? "advance-btn" : "ghost-btn"}" style="padding:5px 10px;font-size:11.5px;"
+                data-quick-restock="${ing.code}" data-qty="${quickQty}" data-name="${escapeHtml(ing.name)}" data-unit="${escapeHtml(ing.unit)}">
+                ${level === "critical" ? "+ 一键补满" : "+ 补货"}
+              </button>
+            </div>
+          </div>`;
+      })
+      .join("");
+
+    pillGrid.querySelectorAll("[data-quick-restock]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const code = btn.dataset.quickRestock;
+        const qty = Number(btn.dataset.qty);
+        const name = btn.dataset.name;
+        const unit = btn.dataset.unit;
+        btn.disabled = true;
+        try {
+          await apiFetch("/api/inventory/restock", {
+            method: "POST",
+            body: JSON.stringify({ ingredient_code: code, add_qty: qty, reason: "药丸预警一键采购入库" }),
+          });
+          showToast(`💊 ${name} 已补货 +${qty}${unit}，水位已回升变绿！`, "success");
+          await syncAllData(true);
+        } catch (err) {
+          showToast(err.message, "error");
+          btn.disabled = false;
+        }
       });
-    }
+    });
 
-    // 完整原料台账表格
+    // 完整明细台账表格（每行同样附带迷你药丸百分比进度条！）
     $("inventoryTableBody").innerHTML = report.ingredients
-      .map(
-        (ing) => `
-        <tr>
-          <td><strong>${escapeHtml(ing.name)}</strong></td>
-          <td>${ing.stock_qty} ${escapeHtml(ing.unit)}</td>
-          <td>${ing.needed_qty} ${escapeHtml(ing.unit)}</td>
-          <td class="${ing.after_orders_qty < 0 ? "text-danger" : ""}" style="font-weight:700;">
-            ${ing.after_orders_qty >= 0 ? ing.after_orders_qty : `缺 ${Math.abs(ing.after_orders_qty)}`} ${escapeHtml(ing.unit)}
-          </td>
-          <td><span class="inv-pill ${ing.status}">${escapeHtml(ing.status_label)}</span></td>
-          <td>
-            <button type="button" class="ghost-btn" style="padding:4px 9px;font-size:12px;"
-              data-open-restock="${ing.code}" data-name="${escapeHtml(ing.name)}"
-              data-unit="${escapeHtml(ing.unit)}" data-suggest="${ing.recommended_buy_qty || 200}">
-              + 补货
-            </button>
-          </td>
-        </tr>`
-      )
+      .map((ing) => {
+        const pct = computeStockPercent(ing);
+        const lvl = ing.status === "critical" ? "critical" : ing.status === "low" || pct < 45 ? "low" : "ok";
+        return `
+          <tr>
+            <td><strong>${escapeHtml(ing.name)}</strong></td>
+            <td>
+              <span class="mini-pill-bar">
+                <span class="mini-pill-track"><span class="mini-pill-fill ${lvl}" style="width:${pct}%"></span></span>
+                <strong style="font-size:12px;">${pct}%</strong>
+              </span>
+            </td>
+            <td>${ing.stock_qty} ${escapeHtml(ing.unit)}</td>
+            <td>${ing.needed_qty} ${escapeHtml(ing.unit)}</td>
+            <td><span class="inv-pill ${ing.status}">${escapeHtml(ing.status_label)}</span></td>
+            <td>
+              <button type="button" class="ghost-btn" style="padding:4px 9px;font-size:12px;"
+                data-open-restock="${ing.code}" data-name="${escapeHtml(ing.name)}"
+                data-unit="${escapeHtml(ing.unit)}" data-suggest="${ing.recommended_buy_qty || (ing.unit === "g" ? 250 : 3)}">
+                + 调整
+              </button>
+            </td>
+          </tr>`;
+      })
       .join("");
 
     $("inventoryTableBody").querySelectorAll("[data-open-restock]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        state.restockTarget = {
-          code: btn.dataset.openRestock,
-          name: btn.dataset.name,
-          unit: btn.dataset.unit,
-        };
+        state.restockTarget = { code: btn.dataset.openRestock, name: btn.dataset.name, unit: btn.dataset.unit };
         $("restockModalTitle").textContent = `采购入库 · ${btn.dataset.name}`;
         $("restockModalSub").textContent = `单位：${btn.dataset.unit}（输入正数入库，负数盘亏调整）`;
         $("inputRestockQty").value = btn.dataset.suggest;
@@ -1235,7 +1398,6 @@ async function loadMerchantInventory() {
       });
     });
 
-    // 库存变动流水
     $("inventoryLogsList").innerHTML = report.recent_logs.length
       ? report.recent_logs
           .map(
@@ -1343,6 +1505,163 @@ async function loadMerchantBrief() {
   }
 }
 
+// ---------------- 成品拍照打卡弹窗 & 灯箱 ----------------
+function openLightbox(src, caption) {
+  $("lightboxImg").src = src;
+  $("lightboxCaption").textContent = caption || "新鲜出炉成品实拍";
+  $("photoLightbox").classList.remove("hidden");
+}
+
+function openPhotoUploadModal(order) {
+  state.photoUploadOrder = order;
+  state.photoDraftDataUrl = "";
+  $("photoModalTitle").textContent = `📸 成品拍照打卡 · ${order.id}`;
+  $("photoModalSub").textContent = `${order.customer_name} 的 ${order.size_inch}寸 ${order.flavor_name}（${order.frosting_color_name}）`;
+  $("photoPreviewFrame").innerHTML = order.finished_photo_url
+    ? `<img src="${escapeHtml(order.finished_photo_url)}" alt="当前已上传成品图" />`
+    : `<span class="muted-text">尚未选择照片，可上传相册实拍或一键生成本单拍立得演示图</span>`;
+  $("btnConfirmPhoto").disabled = true;
+  $("inputPhotoFile").value = "";
+  $("photoUploadModal").classList.remove("hidden");
+}
+
+function compressImageFileToDataUrl(file, maxEdge = 900, quality = 0.84) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > maxEdge || height > maxEdge) {
+          const ratio = Math.min(maxEdge / width, maxEdge / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext("2d").drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.onerror = () => reject(new Error("图片读取失败"));
+      img.src = reader.result;
+    };
+    reader.onerror = () => reject(new Error("文件读取失败"));
+    reader.readAsDataURL(file);
+  });
+}
+
+function generateAtelierDemoPhoto(order) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 720;
+  canvas.height = 540;
+  const ctx = canvas.getContext("2d");
+
+  const bg = ctx.createRadialGradient(360, 220, 40, 360, 270, 440);
+  bg.addColorStop(0, "#FFFDF9");
+  bg.addColorStop(0.65, "#F9EFE4");
+  bg.addColorStop(1, "#ECD8C4");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 720, 540);
+  ctx.strokeStyle = "rgba(189, 148, 106, 0.35)";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(20, 20, 680, 500);
+
+  ctx.fillStyle = "#A9784B";
+  ctx.font = "italic 600 18px Georgia, serif";
+  ctx.textAlign = "center";
+  ctx.fillText("BAKEDESK ATELIER · FRESHLY HANDCRAFTED", 360, 62);
+
+  ctx.fillStyle = "rgba(122, 75, 42, 0.14)";
+  ctx.beginPath();
+  ctx.ellipse(360, 415, 195, 34, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "#FFFFFF";
+  ctx.strokeStyle = "#E1C8B0";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(360, 402, 188, 32, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = order.frosting_hex || "#F8EFE4";
+  ctx.strokeStyle = "#DCC2AB";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(222, 232);
+  ctx.lineTo(222, 378);
+  ctx.quadraticCurveTo(360, 416, 498, 378);
+  ctx.lineTo(498, 232);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#FFFDF9";
+  ctx.beginPath();
+  ctx.ellipse(360, 232, 138, 28, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  for (let i = 0; i < 11; i++) {
+    const angle = (Math.PI * i) / 10;
+    const px = 360 - Math.cos(angle) * 124;
+    const py = 232 - Math.sin(angle) * 20;
+    ctx.beginPath();
+    ctx.arc(px, py, 10, 0, Math.PI * 2);
+    ctx.fillStyle = "#FFF9F2";
+    ctx.fill();
+    ctx.strokeStyle = "#E8D5C3";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  [
+    [300, 222, "#E63946"],
+    [340, 214, "#D62828"],
+    [382, 216, "#E63946"],
+    [420, 224, "#EF476F"],
+  ].forEach(([bx, by, col]) => {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(bx, by, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#2A9D8F";
+    ctx.beginPath();
+    ctx.arc(bx, by - 13, 5, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  ctx.strokeStyle = "#9B2226";
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(222, 344);
+  ctx.quadraticCurveTo(360, 376, 498, 344);
+  ctx.stroke();
+
+  const plaqueText = order.card_text || `${order.customer_name} 定制快乐`;
+  ctx.fillStyle = "#5A3320";
+  ctx.strokeStyle = "#F4D39E";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.roundRect(245, 290, 230, 44, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#FFF4DE";
+  ctx.font = "bold 20px 'Microsoft YaHei', sans-serif";
+  ctx.fillText(plaqueText.slice(0, 14), 360, 319);
+
+  ctx.fillStyle = "#5A3B28";
+  ctx.font = "bold 19px 'Songti SC', 'Microsoft YaHei', serif";
+  ctx.fillText(`${order.size_inch}寸 ${order.flavor_name}`.slice(0, 28), 360, 468);
+  ctx.fillStyle = "#9B7B62";
+  ctx.font = "15px Georgia, sans-serif";
+  ctx.fillText(`Order ${order.id}  |  ${order.delivery_date} Freshly Baked`, 360, 496);
+
+  return canvas.toDataURL("image/jpeg", 0.88);
+}
+
 // ---------------- 视角切换与全局数据同步 ----------------
 function switchRole(role) {
   state.role = role;
@@ -1416,193 +1735,254 @@ async function syncAllData(silent = false) {
   }
 }
 
-// ---------------- 商家成品拍照打卡（上传实拍 / 自动生成精致拍立得图）与灯箱 ----------------
-function openLightbox(src, caption) {
-  $("lightboxImg").src = src;
-  $("lightboxCaption").textContent = caption || "新鲜出炉成品实拍";
-  $("photoLightbox").classList.remove("hidden");
-}
-
-function openPhotoUploadModal(order) {
-  state.photoUploadOrder = order;
-  state.photoDraftDataUrl = "";
-  $("photoModalTitle").textContent = `📸 成品拍照打卡 · ${order.id}`;
-  $("photoModalSub").textContent = `${order.customer_name} 的 ${order.size_inch}寸 ${order.flavor_name}（${order.frosting_color_name}）`;
-  $("photoPreviewFrame").innerHTML = order.finished_photo_url
-    ? `<img src="${escapeHtml(order.finished_photo_url)}" alt="当前已上传成品图" />`
-    : `<span class="muted-text">尚未选择照片，可上传相册实拍或一键生成本单拍立得演示图</span>`;
-  $("btnConfirmPhoto").disabled = true;
-  $("inputPhotoFile").value = "";
-  $("photoUploadModal").classList.remove("hidden");
-}
-
-function compressImageFileToDataUrl(file, maxEdge = 900, quality = 0.84) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        let { width, height } = img;
-        if (width > maxEdge || height > maxEdge) {
-          const ratio = Math.min(maxEdge / width, maxEdge / height);
-          width = Math.round(width * ratio);
-          height = Math.round(height * ratio);
-        }
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL("image/jpeg", quality));
-      };
-      img.onerror = () => reject(new Error("图片读取失败"));
-      img.src = reader.result;
-    };
-    reader.onerror = () => reject(new Error("文件读取失败"));
-    reader.readAsDataURL(file);
-  });
-}
-
-function generateAtelierDemoPhoto(order) {
-  // 根据订单真实的奶油色系、口味、尺寸与写字，在 Canvas 绘制一张法式暖光私房成品打卡图（用于无真图时快速体验）
-  const canvas = document.createElement("canvas");
-  canvas.width = 720;
-  canvas.height = 540;
-  const ctx = canvas.getContext("2d");
-
-  // 柔和法式桌布与暖阳斜光背景
-  const bg = ctx.createRadialGradient(360, 220, 40, 360, 270, 440);
-  bg.addColorStop(0, "#FFFDF9");
-  bg.addColorStop(0.65, "#F9EFE4");
-  bg.addColorStop(1, "#ECD8C4");
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 720, 540);
-
-  // 优雅法式细框
-  ctx.strokeStyle = "rgba(189, 148, 106, 0.35)";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(20, 20, 680, 500);
-
-  // 顶部英文小资花体铭文
-  ctx.fillStyle = "#A9784B";
-  ctx.font = "italic 600 18px Georgia, serif";
-  ctx.textAlign = "center";
-  ctx.fillText("BAKEDESK ATELIER · FRESHLY HANDCRAFTED", 360, 62);
-
-  // 高脚瓷盘底影与盘面
-  ctx.fillStyle = "rgba(122, 75, 42, 0.14)";
-  ctx.beginPath();
-  ctx.ellipse(360, 415, 195, 34, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = "#FFFFFF";
-  ctx.strokeStyle = "#E1C8B0";
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.ellipse(360, 402, 188, 32, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // 蛋糕主体（应用本单真实奶油外衣色）
-  const sideColor = order.frosting_hex || "#F8EFE4";
-  ctx.fillStyle = sideColor;
-  ctx.strokeStyle = "#DCC2AB";
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.moveTo(222, 232);
-  ctx.lineTo(222, 378);
-  ctx.quadraticCurveTo(360, 416, 498, 378);
-  ctx.lineTo(498, 232);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // 顶部奶油椭圆与挤花珍珠边
-  ctx.fillStyle = "#FFFDF9";
-  ctx.beginPath();
-  ctx.ellipse(360, 232, 138, 28, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  for (let i = 0; i < 11; i++) {
-    const angle = (Math.PI * i) / 10;
-    const px = 360 - Math.cos(angle) * 124;
-    const py = 232 - Math.sin(angle) * 20;
-    ctx.beginPath();
-    ctx.arc(px, py, 10, 0, Math.PI * 2);
-    ctx.fillStyle = "#FFF9F2";
-    ctx.fill();
-    ctx.strokeStyle = "#E8D5C3";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-  }
-
-  // 顶部点缀红颜草莓与金色小皇冠质感
-  const berries = [
-    [300, 222, "#E63946"],
-    [340, 214, "#D62828"],
-    [382, 216, "#E63946"],
-    [420, 224, "#EF476F"],
-  ];
-  berries.forEach(([bx, by, col]) => {
-    ctx.fillStyle = col;
-    ctx.beginPath();
-    ctx.arc(bx, by, 14, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#2A9D8F";
-    ctx.beginPath();
-    ctx.arc(bx, by - 13, 5, 0, Math.PI * 2);
-    ctx.fill();
-  });
-
-  // 丝绒酒红蝴蝶结腰带
-  ctx.strokeStyle = "#9B2226";
-  ctx.lineWidth = 10;
-  ctx.beginPath();
-  ctx.moveTo(222, 344);
-  ctx.quadraticCurveTo(360, 376, 498, 344);
-  ctx.stroke();
-
-  // 巧克力手写牌
-  const plaqueText = order.card_text || `${order.customer_name} 定制快乐`;
-  ctx.fillStyle = "#5A3320";
-  ctx.strokeStyle = "#F4D39E";
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.roundRect(245, 290, 230, 44, 12);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = "#FFF4DE";
-  ctx.font = "bold 20px 'Microsoft YaHei', sans-serif";
-  ctx.fillText(plaqueText.slice(0, 14), 360, 319);
-
-  // 底部出炉落款
-  ctx.fillStyle = "#5A3B28";
-  ctx.font = "bold 21px 'Songti SC', 'Microsoft YaHei', serif";
-  ctx.fillText(`${order.size_inch}寸 ${order.flavor_name} · ${order.frosting_color_name}`, 360, 468);
-  ctx.fillStyle = "#9B7B62";
-  ctx.font = "15px Georgia, sans-serif";
-  ctx.fillText(`Order ${order.id}  |  ${order.delivery_date} Freshly Baked`, 360, 496);
-
-  return canvas.toDataURL("image/jpeg", 0.88);
-}
-
 // ---------------- 初始化与事件绑定 ----------------
 async function bootstrap() {
-  // 顶部双视角切换
   $("btnRoleCustomer").addEventListener("click", () => switchRole("customer"));
   $("btnRoleMerchant").addEventListener("click", () => switchRole("merchant"));
   $("btnGlobalSync").addEventListener("click", () => syncAllData(false));
 
-  // 顾客端 Tab
   $("tabCustOrder").addEventListener("click", () => switchCustTab("order"));
   $("tabCustTrack").addEventListener("click", () => switchCustTab("track"));
 
-  // 一键重播仪式感制作大片
   $("btnReplayCraft").addEventListener("click", replayCeremonyCraft);
 
-  // 商家成品拍照打卡弹窗事件
+  // 切面透视秀切换（小红书断面秀灵感！）
+  $("btnPeekFilling").addEventListener("click", () => {
+    const svg = $("diyCakeSvg");
+    state.isCutaway = !state.isCutaway;
+    svg.classList.toggle("cutaway-mode", state.isCutaway);
+    $("btnPeekFilling").classList.toggle("peeking", state.isCutaway);
+    $("btnPeekFilling").textContent = state.isCutaway ? "🎂 还原完整外观" : "🔪 切面透视";
+    $("cakeActionCaption").textContent = state.isCutaway
+      ? getSelectedFillingsList().length
+        ? "🔪 切面透视模式：三层风味戚风胚 + 双层满满夹心一览无余！"
+        : "🔪 还是纯毛坯三层戚风胚，快挑两层夹心塞进去吧！"
+      : "✨ 已还原柔和奶油完整外观";
+  });
+
+  // 双层夹心槽位切换
+  $("slotBox0").addEventListener("click", () => {
+    state.activeFillingSlot = 0;
+    renderFillingSlotsBar();
+  });
+  $("slotBox1").addEventListener("click", () => {
+    state.activeFillingSlot = 1;
+    renderFillingSlotsBar();
+  });
+
+  // 16 款夹心分类筛选
+  $("fillingCatTabs").querySelectorAll("[data-fcat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.fillingCategory = btn.dataset.fcat;
+      $("fillingCatTabs").querySelectorAll("[data-fcat]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      renderCatalogOptions();
+    });
+  });
+
+  // 快捷填充地址与双向切换忌口
+  document.querySelectorAll("[data-fill-address]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $("inputAddress").value = btn.dataset.fillAddress;
+    });
+  });
+
+  function syncAllergyChipStyles() {
+    const curVal = $("inputAllergies").value.trim();
+    document.querySelectorAll("[data-add-allergy]").forEach((chip) => {
+      chip.classList.toggle("active-chip", curVal.includes(chip.dataset.addAllergy));
+    });
+  }
+
+  function resetCustomerFormToBlank() {
+    clearTimeout(animTimer1);
+    clearTimeout(animTimer2);
+    replayTimers.forEach((t) => clearTimeout(t));
+    replayTimers = [];
+    state.form = {
+      delivery_date: "",
+      delivery_slot: "下午 14:00-17:00",
+      delivery_type: "pickup",
+      size_inch: 6,
+      sponge_code: "original",
+      fillings: ["", ""],
+      preset_code: "",
+      frosting_color: "ivory",
+      addons: [],
+      card_text: "",
+      allergies: "",
+      hasCoated: false,
+    };
+    state.activeFillingSlot = 0;
+    state.isCutaway = false;
+    state.lastCreatedOrderId = "";
+    state.activeTrackParams = null;
+    clearMyLocalOrderIds();
+    renderMyLocalOrdersBar();
+    $("trackResultContainer").innerHTML = `
+      <div class="empty-state">
+        <div class="empty-emoji">🎂</div>
+        <p>提交定制单后将自动显示你的专属制作进度；或使用上方凭证查询你的私信定制单</p>
+      </div>`;
+    $("diyCakeSvg").classList.remove("lid-open", "lid-bounce", "mid-open", "mid-bounce", "cutaway-mode");
+    $("cakeFillingLayer1").innerHTML = "";
+    $("cakeFillingLayer2").innerHTML = "";
+    ["addonFruitLayer", "addonMacaronLayer", "addonCrownLayer", "addonCandleLayer", "addonRibbonLayer"].forEach(
+      (id) => ($(id).innerHTML = "")
+    );
+    $("inputAddress").value = "";
+    $("addressFieldWrap").classList.add("hidden");
+    $("inputCardText").value = "";
+    $("inputAllergies").value = "";
+    $("inputCustomerName").value = "";
+    $("inputPhoneTail").value = "";
+    $("inputNotes").value = "";
+    $("btnPeekFilling").classList.remove("peeking");
+    $("btnPeekFilling").textContent = "🔪 切面透视";
+    $("cakeActionCaption").textContent = "当前是松软三层毛坯戚风胚，点选右侧夹心亲手装点吧 ✨";
+    syncAllergyChipStyles();
+    updateSpongeVisuals();
+    updateFrostingVisuals();
+    updateCakePlaqueAndHeader();
+    renderCatalogOptions();
+  }
+
+  document.querySelectorAll("[data-add-allergy]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tag = btn.dataset.addAllergy;
+      const parts = $("inputAllergies")
+        .value.split(/[，,、]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const idx = parts.indexOf(tag);
+      if (idx >= 0) parts.splice(idx, 1);
+      else parts.push(tag);
+      $("inputAllergies").value = parts.join("，");
+      state.form.allergies = $("inputAllergies").value;
+      syncAllergyChipStyles();
+      refreshQuoteAndGuard();
+    });
+  });
+
+  $("inputCardText").addEventListener("input", (e) => {
+    state.form.card_text = e.target.value;
+    updateCakePlaqueAndHeader();
+  });
+
+  $("inputAllergies").addEventListener("input", (e) => {
+    state.form.allergies = e.target.value;
+    syncAllergyChipStyles();
+    refreshQuoteAndGuard();
+  });
+
+  $("customerOrderForm").addEventListener("submit", handleCustomerSubmit);
+
+  // 下单成功弹窗
+  $("btnModalClose").addEventListener("click", () => $("orderSuccessModal").classList.add("hidden"));
+  $("btnModalTrackNow").addEventListener("click", () => {
+    $("orderSuccessModal").classList.add("hidden");
+    switchCustTab("track");
+    switchTrackMode("order_id");
+    $("inputTrackOrderId").value = state.lastCreatedOrderId;
+    trackCustomerOrder({ order_id: state.lastCreatedOrderId });
+  });
+
+  // 顾客端本人进度查询
+  $("btnTrackModeId").addEventListener("click", () => switchTrackMode("order_id"));
+  $("btnTrackModeVerify").addEventListener("click", () => switchTrackMode("verify"));
+  $("btnTrackSearchId").addEventListener("click", () => trackCustomerOrder({ order_id: $("inputTrackOrderId").value }));
+  $("inputTrackOrderId").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      trackCustomerOrder({ order_id: $("inputTrackOrderId").value });
+    }
+  });
+  $("btnTrackSearchVerify").addEventListener("click", () =>
+    trackCustomerOrder({ customer_name: $("inputTrackName").value, phone_tail: $("inputTrackTail").value })
+  );
+  $("inputTrackTail").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      trackCustomerOrder({ customer_name: $("inputTrackName").value, phone_tail: $("inputTrackTail").value });
+    }
+  });
+
+  // 商家端 KPI 跳转与 Tab
+  $("kpiAllergyCard").addEventListener("click", () => {
+    switchMerchTab("orders");
+    $("chkAllergyOnly").checked = true;
+    state.merchDateFilter = "upcoming";
+    document.querySelectorAll("#merchDateFilters .filter-chip").forEach((c) => c.classList.toggle("active", c.dataset.dateFilter === "upcoming"));
+    loadMerchantOrders();
+  });
+  $("kpiShortageCard").addEventListener("click", () => switchMerchTab("inventory"));
+  $("tabMerchOrders").addEventListener("click", () => switchMerchTab("orders"));
+  $("tabMerchInventory").addEventListener("click", () => switchMerchTab("inventory"));
+  $("tabMerchBrief").addEventListener("click", () => switchMerchTab("brief"));
+
+  document.querySelectorAll("#merchDateFilters .filter-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.merchDateFilter = btn.dataset.dateFilter;
+      document.querySelectorAll("#merchDateFilters .filter-chip").forEach((c) => c.classList.remove("active"));
+      btn.classList.add("active");
+      loadMerchantOrders();
+    });
+  });
+
+  $("selectMerchStatus").addEventListener("change", loadMerchantOrders);
+  $("chkAllergyOnly").addEventListener("change", loadMerchantOrders);
+  $("inputMerchSearch").addEventListener("input", loadMerchantOrders);
+
+  $("btnToggleAllPills").addEventListener("click", () => {
+    state.showAllPills = !state.showAllPills;
+    loadMerchantInventory();
+  });
+
+  $("btnCopyPurchaseList").addEventListener("click", async () => {
+    const list = state.inventoryReport?.purchase_list || [];
+    if (!list.length) {
+      showToast("当前原料全部充足，无需采购", "info");
+      return;
+    }
+    const text =
+      `【焙单助手 · 采购补货清单】\n` +
+      list.map((i, idx) => `${idx + 1}. ${i.name}：建议买 ${i.recommended_buy_qty}${i.unit}（现有${i.current_stock}，待做需${i.needed_qty}，约¥${i.estimated_cost}）`).join("\n") +
+      `\n预计合计：¥${state.inventoryReport.estimated_purchase_cost}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast("采购清单已复制到剪贴板！", "success");
+    } catch {
+      showToast("复制失败，请手动复制", "warn");
+    }
+  });
+
+  // 自定义补货弹窗
+  $("btnCancelRestock").addEventListener("click", () => $("restockModal").classList.add("hidden"));
+  $("btnConfirmRestock").addEventListener("click", async () => {
+    if (!state.restockTarget) return;
+    const qty = Number($("inputRestockQty").value);
+    if (!qty || Number.isNaN(qty)) {
+      showToast("请输入有效的非零数量", "warn");
+      return;
+    }
+    try {
+      await apiFetch("/api/inventory/restock", {
+        method: "POST",
+        body: JSON.stringify({
+          ingredient_code: state.restockTarget.code,
+          add_qty: qty,
+          reason: $("inputRestockReason").value.trim() || "采购补货入库",
+        }),
+      });
+      $("restockModal").classList.add("hidden");
+      showToast(`已更新「${state.restockTarget.name}」库存`, "success");
+      await syncAllData(true);
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  // 成品拍照打卡弹窗 & 灯箱
   $("btnPickLocalPhoto").addEventListener("click", () => $("inputPhotoFile").click());
   $("inputPhotoFile").addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
@@ -1648,250 +2028,28 @@ async function bootstrap() {
       btn.textContent = "确认上传打卡";
     }
   });
-
-  // 成品灯箱关闭
   $("btnCloseLightbox").addEventListener("click", () => $("photoLightbox").classList.add("hidden"));
   $("photoLightbox").addEventListener("click", (e) => {
     if (e.target === $("photoLightbox")) $("photoLightbox").classList.add("hidden");
   });
 
-  // DIY 掀开看夹心按钮
-  $("btnPeekFilling").addEventListener("click", () => {
-    const svg = $("diyCakeSvg");
-    state.isPeeking = !state.isPeeking;
-    svg.classList.toggle("lid-open", state.isPeeking);
-    $("btnPeekFilling").classList.toggle("peeking", state.isPeeking);
-    $("btnPeekFilling").textContent = state.isPeeking ? "👇 盖回蛋糕顶" : "👀 掀开看夹心";
-    $("cakeActionCaption").textContent = state.isPeeking
-      ? state.form.flavor_code
-        ? "👀 已掀开上层，清晰看见塞满的网红夹心！"
-        : "👀 当前还是纯毛坯戚风胚，快去下方选一款夹心塞进来吧！"
-      : "✨ 蛋糕顶已轻轻盖回";
-  });
-
-  // 快捷填充地址与忌口
-  document.querySelectorAll("[data-fill-address]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      $("inputAddress").value = btn.dataset.fillAddress;
-    });
-  });
-
-  function syncAllergyChipStyles() {
-    const curVal = $("inputAllergies").value.trim();
-    document.querySelectorAll("[data-add-allergy]").forEach((chip) => {
-      chip.classList.toggle("active-chip", curVal.includes(chip.dataset.addAllergy));
-    });
-  }
-
-  function resetCustomerFormToBlank() {
-    clearTimeout(lidAnimTimer);
-    replayTimers.forEach((t) => clearTimeout(t));
-    replayTimers = [];
-    state.form = {
-      delivery_date: "",
-      delivery_slot: "下午 14:00-17:00",
-      delivery_type: "pickup",
-      size_inch: 6,
-      flavor_code: "",
-      frosting_color: "ivory",
-      addons: [],
-      card_text: "",
-      allergies: "",
-      hasCoated: false,
-    };
-    state.isPeeking = false;
-    state.lastCreatedOrderId = "";
-    state.activeTrackParams = null;
-    clearMyLocalOrderIds();
-    renderMyLocalOrdersBar();
-    $("trackResultContainer").innerHTML = `
-      <div class="empty-state">
-        <div class="empty-emoji">🎂</div>
-        <p>提交定制单后将自动显示你的专属制作进度；或使用上方凭证查询你的私信定制单</p>
-      </div>`;
-    $("diyCakeSvg").classList.remove("lid-open", "lid-bounce");
-    $("cakeFillingLayer").innerHTML = "";
-    ["addonFruitLayer", "addonMacaronLayer", "addonCrownLayer", "addonCandleLayer", "addonRibbonLayer"].forEach(
-      (id) => ($(id).innerHTML = "")
-    );
-    $("inputAddress").value = "";
-    $("addressFieldWrap").classList.add("hidden");
-    $("inputCardText").value = "";
-    $("inputAllergies").value = "";
-    $("inputCustomerName").value = "";
-    $("inputPhoneTail").value = "";
-    $("inputNotes").value = "";
-    $("btnPeekFilling").classList.remove("peeking");
-    $("btnPeekFilling").textContent = "👀 掀开看夹心";
-    $("cakeActionCaption").textContent = "当前是松软毛坯戚风胚，点选下方夹心亲手装点吧 ✨";
-    syncAllergyChipStyles();
-    updateFrostingVisuals();
-    updateCakePlaqueAndHeader();
-    renderCatalogOptions();
-  }
-
-  document.querySelectorAll("[data-add-allergy]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const tag = btn.dataset.addAllergy;
-      const parts = $("inputAllergies")
-        .value.split(/[，,、]+/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const idx = parts.indexOf(tag);
-      if (idx >= 0) {
-        parts.splice(idx, 1);
-      } else {
-        parts.push(tag);
-      }
-      $("inputAllergies").value = parts.join("，");
-      state.form.allergies = $("inputAllergies").value;
-      syncAllergyChipStyles();
-      refreshQuoteAndGuard();
-    });
-  });
-
-  $("inputCardText").addEventListener("input", (e) => {
-    state.form.card_text = e.target.value;
-    updateCakePlaqueAndHeader();
-  });
-
-  $("inputAllergies").addEventListener("input", (e) => {
-    state.form.allergies = e.target.value;
-    syncAllergyChipStyles();
-    refreshQuoteAndGuard();
-  });
-
-  $("customerOrderForm").addEventListener("submit", handleCustomerSubmit);
-
-  // 下单成功弹窗
-  $("btnModalClose").addEventListener("click", () => $("orderSuccessModal").classList.add("hidden"));
-  $("btnModalTrackNow").addEventListener("click", () => {
-    $("orderSuccessModal").classList.add("hidden");
-    switchCustTab("track");
-    switchTrackMode("order_id");
-    $("inputTrackOrderId").value = state.lastCreatedOrderId;
-    trackCustomerOrder({ order_id: state.lastCreatedOrderId });
-  });
-
-  // 顾客端本人进度查询（完整单号 / 称呼+4位尾号双模式）
-  $("btnTrackModeId").addEventListener("click", () => switchTrackMode("order_id"));
-  $("btnTrackModeVerify").addEventListener("click", () => switchTrackMode("verify"));
-  $("btnTrackSearchId").addEventListener("click", () => {
-    trackCustomerOrder({ order_id: $("inputTrackOrderId").value });
-  });
-  $("inputTrackOrderId").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      trackCustomerOrder({ order_id: $("inputTrackOrderId").value });
-    }
-  });
-  $("btnTrackSearchVerify").addEventListener("click", () => {
-    trackCustomerOrder({
-      customer_name: $("inputTrackName").value,
-      phone_tail: $("inputTrackTail").value,
-    });
-  });
-  $("inputTrackTail").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      trackCustomerOrder({
-        customer_name: $("inputTrackName").value,
-        phone_tail: $("inputTrackTail").value,
-      });
-    }
-  });
-
-  // 商家端 KPI 卡片快捷跳转
-  $("kpiAllergyCard").addEventListener("click", () => {
-    switchMerchTab("orders");
-    $("chkAllergyOnly").checked = true;
-    state.merchDateFilter = "upcoming";
-    document.querySelectorAll("#merchDateFilters .filter-chip").forEach((c) => c.classList.toggle("active", c.dataset.dateFilter === "upcoming"));
-    loadMerchantOrders();
-  });
-  $("kpiShortageCard").addEventListener("click", () => switchMerchTab("inventory"));
-
-  // 商家端 Tab & 筛选器
-  $("tabMerchOrders").addEventListener("click", () => switchMerchTab("orders"));
-  $("tabMerchInventory").addEventListener("click", () => switchMerchTab("inventory"));
-  $("tabMerchBrief").addEventListener("click", () => switchMerchTab("brief"));
-
-  document.querySelectorAll("#merchDateFilters .filter-chip").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.merchDateFilter = btn.dataset.dateFilter;
-      document.querySelectorAll("#merchDateFilters .filter-chip").forEach((c) => c.classList.remove("active"));
-      btn.classList.add("active");
-      loadMerchantOrders();
-    });
-  });
-
-  $("selectMerchStatus").addEventListener("change", loadMerchantOrders);
-  $("chkAllergyOnly").addEventListener("change", loadMerchantOrders);
-  $("inputMerchSearch").addEventListener("input", loadMerchantOrders);
-
-  // 复制采购清单
-  $("btnCopyPurchaseList").addEventListener("click", async () => {
-    const list = state.inventoryReport?.purchase_list || [];
-    if (!list.length) {
-      showToast("当前原料充足，无需采购", "info");
-      return;
-    }
-    const text =
-      `【焙单助手 · 采购补货清单】\n` +
-      list.map((i, idx) => `${idx + 1}. ${i.name}：建议买 ${i.recommended_buy_qty}${i.unit}（现有${i.current_stock}，待做需${i.needed_qty}，约¥${i.estimated_cost}）`).join("\n") +
-      `\n预计合计：¥${state.inventoryReport.estimated_purchase_cost}`;
-    try {
-      await navigator.clipboard.writeText(text);
-      showToast("采购清单已复制到剪贴板，可直接发微信采购！", "success");
-    } catch {
-      showToast("复制失败，请手动选中文本", "warn");
-    }
-  });
-
-  // 自定义补货弹窗
-  $("btnCancelRestock").addEventListener("click", () => $("restockModal").classList.add("hidden"));
-  $("btnConfirmRestock").addEventListener("click", async () => {
-    if (!state.restockTarget) return;
-    const qty = Number($("inputRestockQty").value);
-    if (!qty || Number.isNaN(qty)) {
-      showToast("请输入有效的非零数量", "warn");
-      return;
-    }
-    try {
-      await apiFetch("/api/inventory/restock", {
-        method: "POST",
-        body: JSON.stringify({
-          ingredient_code: state.restockTarget.code,
-          add_qty: qty,
-          reason: $("inputRestockReason").value.trim() || "采购补货入库",
-        }),
-      });
-      $("restockModal").classList.add("hidden");
-      showToast(`已更新「${state.restockTarget.name}」库存`, "success");
-      await syncAllData(true);
-    } catch (err) {
-      showToast(err.message, "error");
-    }
-  });
-
-  // 简报刷新与一键重置演示数据
   $("btnRefreshBrief").addEventListener("click", loadMerchantBrief);
   $("btnResetDemo").addEventListener("click", async () => {
     if (!confirm("确认重置为初始 30 天脱敏模拟数据吗？（方便录屏演示前还原）")) return;
     try {
       await apiFetch("/api/demo/reset", { method: "POST" });
       resetCustomerFormToBlank();
-      showToast("已恢复初始 30 天脱敏演示数据与毛坯定制台！", "success");
+      showToast("已恢复初始 30 天脱敏演示数据与三层毛坯台！", "success");
       await syncAllData(true);
     } catch (err) {
       showToast(err.message, "error");
     }
   });
 
-  // 拉取菜单目录与初始数据
   try {
     state.catalog = await apiFetch("/api/catalog");
     renderCatalogOptions();
+    updateSpongeVisuals();
     updateFrostingVisuals();
     updateCakePlaqueAndHeader();
     await syncAllData(true);

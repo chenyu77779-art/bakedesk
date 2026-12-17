@@ -70,8 +70,8 @@
                     <div class="diy-live-spec" id="diyLiveSpec">6寸毛坯戚风胚 · 请选择夹心塞入</div>
                   </div>
                   <div class="diy-stage-btns">
-                    <button type="button" id="btnReplayCraft" class="peek-btn gold-btn" title="一键重播从毛坯到成品的制作大片，超适合录屏分享">✨ 重播制作</button>
-                    <button type="button" id="btnPeekFilling" class="peek-btn">👀 掀开看夹心</button>
+                    <button type="button" id="btnReplayCraft" class="peek-btn gold-btn" title="一键重播三层胚塞双层夹心的完整仪式感大片">✨ 重播制作</button>
+                    <button type="button" id="btnPeekFilling" class="peek-btn" title="褪去奶油外衣欣赏三层胚与双层夹心切面">🔪 切面透视</button>
                   </div>
                 </div>
 
@@ -101,8 +101,8 @@
                         <stop offset="100%" stop-color="#DEC6AE" />
                       </linearGradient>
                       <linearGradient id="spongeGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                        <stop offset="0%" stop-color="#F8DA9F" />
-                        <stop offset="100%" stop-color="#E5B367" />
+                        <stop id="spongeStopA" offset="0%" stop-color="#F8DB9F" />
+                        <stop id="spongeStopB" offset="100%" stop-color="#E4B265" />
                       </linearGradient>
                       <linearGradient id="creamGrad" x1="0%" y1="0%" x2="0%" y2="100%">
                         <stop offset="0%" stop-color="#FFFDF9" />
@@ -129,43 +129,57 @@
                     <ellipse cx="160" cy="210" rx="108" ry="17" fill="url(#plateGrad)" stroke="#DFC5AB" stroke-width="2" />
                     <ellipse cx="160" cy="209" rx="92" ry="12" fill="none" stroke="#E8D2BC" stroke-width="1" stroke-dasharray="3 3" />
 
-                    <!-- 整个蛋糕缩放组 -->
+                    <!-- 整个蛋糕缩放组（真实三层戚风胚 + 两层独立自由夹心槽！） -->
                     <g id="cakeScaleGroup" class="cake-scale-group">
-                      <!-- 下层毛坯戚风蛋糕胚（固定在盘上） -->
+                      <!-- 第 1 层（底层）现烤戚风胚 -->
                       <g id="cakeBottomLayer" filter="url(#softShadow)">
-                        <path d="M 86 155 L 86 196 Q 160 212 234 196 L 234 155 Z" fill="url(#spongeGrad)" stroke="#D9A355" stroke-width="1.5" />
-                        <ellipse cx="160" cy="155" rx="74" ry="14" fill="#FBE2B4" stroke="#E2B26B" stroke-width="1.2" />
-                        <circle cx="112" cy="176" r="2" fill="#D59A4B" opacity="0.45" />
-                        <circle cx="136" cy="186" r="1.6" fill="#D59A4B" opacity="0.4" />
-                        <circle cx="195" cy="178" r="2.2" fill="#D59A4B" opacity="0.45" />
-                        <circle cx="212" cy="188" r="1.5" fill="#D59A4B" opacity="0.35" />
+                        <path class="sponge-side" d="M 86 176 L 86 202 Q 160 216 234 202 L 234 176 Z" fill="url(#spongeGrad)" stroke="#D69E4E" stroke-width="1.4" />
+                        <ellipse class="sponge-top" cx="160" cy="176" rx="74" ry="13" fill="#FBE3B6" stroke="#D69E4E" stroke-width="1.1" />
+                        <circle class="sponge-speckle" cx="114" cy="191" r="1.9" fill="#C98F3E" opacity="0.45" />
+                        <circle class="sponge-speckle" cx="144" cy="198" r="1.5" fill="#C98F3E" opacity="0.4" />
+                        <circle class="sponge-speckle" cx="196" cy="192" r="2" fill="#C98F3E" opacity="0.45" />
                       </g>
 
-                      <!-- 动态夹心层（选择口味时从上方落入塞进蛋糕中间！） -->
-                      <g id="cakeFillingLayer" class="cake-filling-layer"></g>
+                      <!-- 夹心第 1 层（下层夹心槽：底层胚与中层胚之间） -->
+                      <g id="cakeFillingLayer1" class="cake-filling-layer"></g>
 
-                      <!-- 上层蛋糕胚 + 奶油外衣 + 顶部装饰 -->
-                      <g id="cakeTopAssembly" class="cake-top-assembly">
-                        <path d="M 86 112 L 86 150 Q 160 165 234 150 L 234 112 Z" fill="url(#spongeGrad)" stroke="#D9A355" stroke-width="1.5" />
-                        <path id="cakeFrostingCoat" class="cake-frosting-coat uncoated"
-                          d="M 84 112 L 84 143 Q 98 153 114 144 Q 130 155 148 145 Q 166 156 184 145 Q 202 155 218 144 Q 230 151 236 142 L 236 112 Z"
-                          fill="url(#creamGrad)" stroke="#EEDFD0" stroke-width="1.4" />
-                        <ellipse id="cakeTopSurface" cx="160" cy="112" rx="76" ry="15" fill="#FBE2B4" stroke="#E2B26B" stroke-width="1.5" />
-                        <g id="cakeCreamPiping" class="cake-cream-piping uncoated" fill="#FFF9F0" stroke="#ECDAC8" stroke-width="1">
-                          <circle cx="96" cy="112" r="5" />
-                          <circle cx="114" cy="105" r="5" />
-                          <circle cx="136" cy="101" r="5" />
-                          <circle cx="160" cy="100" r="5.5" />
-                          <circle cx="184" cy="101" r="5" />
-                          <circle cx="206" cy="105" r="5" />
-                          <circle cx="224" cy="112" r="5" />
+                      <!-- 中层 + 上层组合（塞入第 1 层夹心时整体优雅抬起！） -->
+                      <g id="cakeMidAssembly" class="cake-mid-assembly">
+                        <!-- 第 2 层（中层）现烤戚风胚 -->
+                        <g id="cakeMidLayer">
+                          <path class="sponge-side" d="M 86 144 L 86 170 Q 160 184 234 170 L 234 144 Z" fill="url(#spongeGrad)" stroke="#D69E4E" stroke-width="1.4" />
+                          <ellipse class="sponge-top" cx="160" cy="144" rx="74" ry="13" fill="#FBE3B6" stroke="#D69E4E" stroke-width="1.1" />
+                          <circle class="sponge-speckle" cx="106" cy="158" r="1.7" fill="#C98F3E" opacity="0.42" />
+                          <circle class="sponge-speckle" cx="184" cy="161" r="1.8" fill="#C98F3E" opacity="0.42" />
                         </g>
 
-                        <!-- 配饰层 -->
-                        <g id="addonMacaronLayer" class="addon-layer"></g>
-                        <g id="addonFruitLayer" class="addon-layer"></g>
-                        <g id="addonCrownLayer" class="addon-layer"></g>
-                        <g id="addonCandleLayer" class="addon-layer"></g>
+                        <!-- 夹心第 2 层（上层夹心槽：中层胚与顶层胚之间） -->
+                        <g id="cakeFillingLayer2" class="cake-filling-layer"></g>
+
+                        <!-- 第 3 层（顶层）现烤戚风胚 + 奶油抹面外衣 + 顶饰（塞入第 2 层夹心时掀开！） -->
+                        <g id="cakeTopAssembly" class="cake-top-assembly">
+                          <path class="sponge-side" d="M 86 108 L 86 138 Q 160 152 234 138 L 234 108 Z" fill="url(#spongeGrad)" stroke="#D69E4E" stroke-width="1.4" />
+                          <!-- 奶油抹面半透视外衣（顶部温柔裙边 + 侧边轻盈包裹，保留两层夹心诱人层次；点「切面透视」时优雅淡出） -->
+                          <path id="cakeFrostingCoat" class="cake-frosting-coat uncoated"
+                            d="M 83 108 L 83 145 Q 98 156 114 144 Q 130 157 148 145 Q 166 157 184 145 Q 202 156 218 144 Q 230 153 237 143 L 237 108 Z"
+                            fill="url(#creamGrad)" stroke="#EEDFD0" stroke-width="1.4" />
+                          <ellipse id="cakeTopSurface" cx="160" cy="108" rx="76" ry="15" fill="#FBE3B6" stroke="#D69E4E" stroke-width="1.5" />
+                          <g id="cakeCreamPiping" class="cake-cream-piping uncoated" fill="#FFF9F0" stroke="#ECDAC8" stroke-width="1">
+                            <circle cx="96" cy="108" r="5" />
+                            <circle cx="114" cy="101" r="5" />
+                            <circle cx="136" cy="97" r="5" />
+                            <circle cx="160" cy="96" r="5.5" />
+                            <circle cx="184" cy="97" r="5" />
+                            <circle cx="206" cy="101" r="5" />
+                            <circle cx="224" cy="108" r="5" />
+                          </g>
+
+                          <!-- 配饰层 -->
+                          <g id="addonMacaronLayer" class="addon-layer"></g>
+                          <g id="addonFruitLayer" class="addon-layer"></g>
+                          <g id="addonCrownLayer" class="addon-layer"></g>
+                          <g id="addonCandleLayer" class="addon-layer"></g>
+                        </g>
                       </g>
 
                       <!-- 丝绒蝴蝶结飘带装饰层 -->
@@ -173,8 +187,8 @@
 
                       <!-- 正前方实时巧克力写字贺卡牌 -->
                       <g id="cakeCardPlaque" class="cake-card-plaque hidden">
-                        <rect x="108" y="168" width="104" height="24" rx="7" fill="#5A3320" stroke="#F4D39E" stroke-width="1.5" />
-                        <text id="cakeCardTextSvg" x="160" y="184" text-anchor="middle" fill="#FFF4DE" font-size="10.5" font-weight="600"></text>
+                        <rect x="108" y="182" width="104" height="23" rx="7" fill="#5A3320" stroke="#F4D39E" stroke-width="1.5" />
+                        <text id="cakeCardTextSvg" x="160" y="197" text-anchor="middle" fill="#FFF4DE" font-size="10.5" font-weight="600"></text>
                       </g>
                     </g>
                   </svg>
@@ -202,18 +216,50 @@
 
             <!-- 右侧（电脑滚动）/ 下方（手机滚动）：定制选项卡片流，优先把选夹心配饰放在第一步！ -->
             <form id="customerOrderForm" class="order-form" novalidate>
-              <!-- Step 1: 选尺寸、网红夹心、ins奶油调色与DIY配件（紧挨互动台，边点边看动画！） -->
+              <!-- Step 1: 纠结党一键抄作业 + 自由选尺寸/4款风味胚/16款双层夹心/奶油外衣/配件 -->
               <div class="form-card">
                 <div class="form-card-head">
-                  <h3><span class="step-num">1</span> DIY 挑选尺寸、夹心与颜值配饰</h3>
-                  <span class="hint-pill">点选立刻同步演出动画 🍓</span>
+                  <h3><span class="step-num">1</span> 自由 DIY 定制（想吃啥就自己搭！）</h3>
+                  <span class="hint-pill">3层现烤胚 · 2层夹心任选</span>
                 </div>
 
-                <label class="field-label">选择尺寸</label>
+                <!-- 纠结党一键抄作业：6款热门零踩雷特调 -->
+                <div class="preset-section">
+                  <div class="preset-head">
+                    <span class="field-label" style="margin:0;">✨ 拿不定主意？闭眼抄作业 · 热门零踩雷特调</span>
+                    <span class="muted-text" style="font-size:11.5px;">点一下自动搭好，也可继续自由微调</span>
+                  </div>
+                  <div id="presetGrid" class="preset-grid"></div>
+                </div>
+
+                <label class="field-label mt-14">选择尺寸</label>
                 <div id="sizeGrid" class="option-grid cols-3"></div>
 
-                <label class="field-label mt-14">选择网红夹心（点选立即掀盖塞入毛坯胚）</label>
-                <div id="flavorGrid" class="option-grid cols-2"></div>
+                <label class="field-label mt-14">选择现烤风味蛋糕胚（零冷冻胚 · 点选立即变色）</label>
+                <div id="spongeGrid" class="option-grid cols-2"></div>
+
+                <!-- 双层自由夹心槽位指示器 -->
+                <div class="filling-header-row mt-14">
+                  <label class="field-label" style="margin:0;">自由搭配双层夹心（16 款任选 2 层，支持双倍同款）</label>
+                  <div class="filling-cat-tabs" id="fillingCatTabs">
+                    <button type="button" class="cat-pill active" data-fcat="all">全部(16)</button>
+                    <button type="button" class="cat-pill" data-fcat="鲜果">🍓 鲜果</button>
+                    <button type="button" class="cat-pill" data-fcat="绵密流心">🍮 绵密流心</button>
+                    <button type="button" class="cat-pill" data-fcat="脆爽麻薯">✨ 脆爽麻薯</button>
+                  </div>
+                </div>
+                <div class="filling-slots-bar" id="fillingSlotsBar">
+                  <button type="button" class="slot-box active" id="slotBox0" data-slot-idx="0">
+                    <span class="slot-tag">夹心第 1 层（下层）</span>
+                    <strong id="slotLabel0">点击下方料塞入</strong>
+                  </button>
+                  <span class="slot-plus">+</span>
+                  <button type="button" class="slot-box" id="slotBox1" data-slot-idx="1">
+                    <span class="slot-tag">夹心第 2 层（上层）</span>
+                    <strong id="slotLabel1">点击下方料塞入</strong>
+                  </button>
+                </div>
+                <div id="fillingGrid" class="option-grid cols-2 filling-grid"></div>
 
                 <label class="field-label mt-14">韩系 ins 奶油抹面色系（免费换色）</label>
                 <div id="frostingColorRow" class="color-swatch-row"></div>
@@ -417,22 +463,26 @@
         </div>
       </div>
 
-      <!-- 商家子页 2：存货台账与 BOM 自动补料预警 -->
+      <!-- 商家子页 2：存货台账与 BOM 自动补料预警（药丸百分比水位可视化 + 一键补货） -->
       <div id="merchPanelInventory" class="merch-panel">
         <div class="restock-hero" id="restockHeroBox">
           <div class="restock-hero-head">
             <div>
-              <h3>🚨 智能原料缺口采购清单（未来 2 天待做订单自动折算）</h3>
-              <p id="restockWindowDesc" class="muted-text">根据待备料订单的 BOM 配方实时对比当前冰箱存量，零手算误差</p>
+              <h3>💊 原料剩余水位胶囊 & 智能补货预警</h3>
+              <p id="restockWindowDesc" class="muted-text">用百分比直观查看冰箱原料还剩多少，变红即刻提示补货，点一下一键补满！</p>
             </div>
-            <button type="button" id="btnCopyPurchaseList" class="secondary-cta">📋 复制采购清单</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="btnToggleAllPills" class="ghost-btn">展开全部原料</button>
+              <button type="button" id="btnCopyPurchaseList" class="secondary-cta">📋 复制采购清单</button>
+            </div>
           </div>
-          <div id="purchaseListCards" class="purchase-list-grid"></div>
+          <!-- 药丸水位图网格（红/橙/绿百分比直观展示 + 一键补货） -->
+          <div id="pillGaugeGrid" class="pill-gauge-grid"></div>
         </div>
 
         <div class="inventory-section-card">
           <div class="form-card-head">
-            <h3>🧊 冰箱与耗材实时台账</h3>
+            <h3>🧊 冰箱与耗材明细台账</h3>
             <span class="hint-pill">订单推进到「备料中」自动扣料，绝不重复扣减</span>
           </div>
           <div class="table-scroll">
@@ -440,9 +490,9 @@
               <thead>
                 <tr>
                   <th>原料名称</th>
+                  <th>剩余水位</th>
                   <th>当前库存</th>
                   <th>待做总需求</th>
-                  <th>预计余量</th>
                   <th>状态预警</th>
                   <th>快捷入库</th>
                 </tr>

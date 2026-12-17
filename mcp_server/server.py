@@ -1,11 +1,7 @@
-"""焙单助手（BakeDesk）本地 stdio MCP 服务。
+"""焙单助手（BakeDesk Atelier）本地 stdio MCP 服务。
 
 与 FastAPI Web 看板共用同一份 SQLite 数据库（data/bakedesk.db），
-对外提供 4 个职责单一的工具，适配豆包工作 / WorkBuddy 桌面端自定义连接器：
-  1. check_capacity_and_stock   - 查当日产能防爆单 + 查原料存货缺口
-  2. calculate_cake_quote       - 按标准价目表精准算价 + 过敏冲突校验
-  3. manage_cake_order          - 私信口语落单 / 更新制作进度 / 查询订单
-  4. get_restock_and_ops_brief  - 汇总 BOM 采购补货清单、高危忌口与每日排程简报
+支持 4 款现烤戚风胚 + 16 款双层自由搭配夹心（含中文别名容错）+ 6 款热门特调预设。
 """
 
 from __future__ import annotations
@@ -16,17 +12,23 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-# 确保无论从哪个工作目录由宿主拉起，都能正确导入项目 backend 模块
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 try:
     from mcp.server.mcpserver import MCPServer as _MCPServerBase
-except ImportError:  # 兼容 mcp 1.x 环境
+except ImportError:
     from mcp.server.fastmcp import FastMCP as _MCPServerBase  # type: ignore
 
-from backend.config import ADDON_RULES, DELIVERY_SLOTS, FLAVOR_RULES, FROSTING_COLORS
+from backend.config import (
+    ADDON_RULES,
+    DELIVERY_SLOTS,
+    FILLING_RULES,
+    FROSTING_COLORS,
+    PRESET_COMBO_MAP,
+    SPONGE_RULES,
+)
 from backend.db import init_db
 from backend.seed_data import seed_demo_data
 from backend.service import (
@@ -38,34 +40,75 @@ from backend.service import (
     update_order_status,
 )
 
-# 智能体自然语言别名容错映射（提升豆包工作 / WorkBuddy 解析口语调用时的命中率）
-FLAVOR_ALIAS_MAP: dict[str, str] = {
-    "strawberry_mochi": "strawberry_mochi",
-    "红颜草莓麻薯": "strawberry_mochi",
-    "草莓麻薯": "strawberry_mochi",
-    "草莓奶油": "strawberry_mochi",
-    "草莓": "strawberry_mochi",
-    "taro_boba": "taro_boba",
-    "手捣荔浦芋泥紫米": "taro_boba",
-    "荔浦芋泥": "taro_boba",
-    "芋泥紫米": "taro_boba",
-    "芋泥": "taro_boba",
-    "mango_sago": "mango_sago",
-    "杨枝甘露爆珠芒果": "mango_sago",
-    "杨枝甘露": "mango_sago",
-    "芒果": "mango_sago",
-    "oreo_salted": "oreo_salted",
-    "海盐奥利奥脆珠": "oreo_salted",
-    "奥利奥": "oreo_salted",
-    "海盐奥利奥": "oreo_salted",
-    "pistachio_berry": "pistachio_berry",
-    "意式开心果树莓": "pistachio_berry",
-    "开心果树莓": "pistachio_berry",
-    "开心果": "pistachio_berry",
-    "matcha_chestnut": "matcha_chestnut",
-    "宇治抹茶栗子奶冻": "matcha_chestnut",
-    "抹茶栗子": "matcha_chestnut",
-    "抹茶": "matcha_chestnut",
+SPONGE_ALIAS_MAP: dict[str, str] = {
+    "original": "original",
+    "原味": "original",
+    "日式原味": "original",
+    "jasmine_tea": "jasmine_tea",
+    "茉莉": "jasmine_tea",
+    "伯爵": "jasmine_tea",
+    "红茶": "jasmine_tea",
+    "茶香": "jasmine_tea",
+    "pandan": "pandan",
+    "斑斓": "pandan",
+    "班兰": "pandan",
+    "cocoa": "cocoa",
+    "可可": "cocoa",
+    "巧克力": "cocoa",
+}
+
+FILLING_ALIAS_MAP: dict[str, str] = {
+    "strawberry": "strawberry",
+    "草莓": "strawberry",
+    "红颜草莓": "strawberry",
+    "mango": "mango",
+    "芒果": "mango",
+    "green_grape": "green_grape",
+    "青提": "green_grape",
+    "晴王": "green_grape",
+    "white_peach": "white_peach",
+    "白桃": "white_peach",
+    "乌龙": "white_peach",
+    "黄桃": "white_peach",
+    "blueberry_jam": "blueberry_jam",
+    "蓝莓": "blueberry_jam",
+    "蓝莓酱": "blueberry_jam",
+    "durian": "durian",
+    "榴莲": "durian",
+    "taro_paste": "taro_paste",
+    "芋泥": "taro_paste",
+    "荔浦芋泥": "taro_paste",
+    "creme_brulee": "creme_brulee",
+    "烤布蕾": "creme_brulee",
+    "布蕾": "creme_brulee",
+    "matcha_ganache": "matcha_ganache",
+    "抹茶": "matcha_ganache",
+    "小山园": "matcha_ganache",
+    "抹茶流心": "matcha_ganache",
+    "pistachio_cream": "pistachio_cream",
+    "开心果": "pistachio_cream",
+    "开心果酱": "pistachio_cream",
+    "sea_salt_caramel": "sea_salt_caramel",
+    "焦糖": "sea_salt_caramel",
+    "太妃": "sea_salt_caramel",
+    "海盐焦糖": "sea_salt_caramel",
+    "pull_mochi": "pull_mochi",
+    "麻薯": "pull_mochi",
+    "白玉麻薯": "pull_mochi",
+    "salted_yolk_floss": "salted_yolk_floss",
+    "咸蛋黄": "salted_yolk_floss",
+    "肉松": "salted_yolk_floss",
+    "oreo_valrhona": "oreo_valrhona",
+    "奥利奥": "oreo_valrhona",
+    "脆珠": "oreo_valrhona",
+    "hazelnut_crunch": "hazelnut_crunch",
+    "榛子": "hazelnut_crunch",
+    "榛子薄脆": "hazelnut_crunch",
+    "法芙娜榛子": "hazelnut_crunch",
+    "grape_boba": "grape_boba",
+    "葡萄脆啵啵": "grape_boba",
+    "脆啵啵": "grape_boba",
+    "波波": "grape_boba",
 }
 
 ADDON_ALIAS_MAP: dict[str, str] = {
@@ -90,25 +133,21 @@ ADDON_ALIAS_MAP: dict[str, str] = {
 
 FROSTING_ALIAS_MAP: dict[str, str] = {
     "ivory": "ivory",
-    "原味象牙白": "ivory",
+    "象牙白": "ivory",
     "白色": "ivory",
     "奶白": "ivory",
     "sakura_pink": "sakura_pink",
-    "少女樱花粉": "sakura_pink",
-    "粉色": "sakura_pink",
     "樱花粉": "sakura_pink",
+    "粉色": "sakura_pink",
     "butter_yellow": "butter_yellow",
-    "复古鹅蛋黄": "butter_yellow",
     "鹅蛋黄": "butter_yellow",
     "黄色": "butter_yellow",
     "mint_sage": "mint_sage",
-    "清新鼠尾草绿": "mint_sage",
+    "鼠尾草绿": "mint_sage",
     "浅绿": "mint_sage",
-    "绿色": "mint_sage",
     "cocoa_milk": "cocoa_milk",
-    "焦糖可可奶咖": "cocoa_milk",
     "奶咖": "cocoa_milk",
-    "棕色": "cocoa_milk",
+    "可可色": "cocoa_milk",
 }
 
 SLOT_ALIAS_MAP: dict[str, str] = {
@@ -120,16 +159,36 @@ SLOT_ALIAS_MAP: dict[str, str] = {
 }
 
 
-def _normalize_flavor(raw: str) -> str:
-    key = raw.strip()
-    if key in FLAVOR_RULES:
+def _normalize_sponge(raw: str) -> str:
+    key = (raw or "original").strip()
+    if key in SPONGE_RULES:
         return key
-    if key in FLAVOR_ALIAS_MAP:
-        return FLAVOR_ALIAS_MAP[key]
-    for alias, code in FLAVOR_ALIAS_MAP.items():
+    for alias, code in SPONGE_ALIAS_MAP.items():
         if alias in key:
             return code
-    return key
+    return "original"
+
+
+def _normalize_fillings(raw_list: list[str] | None, preset_code: str | None = None) -> list[str]:
+    if not raw_list and preset_code and preset_code in PRESET_COMBO_MAP:
+        return list(PRESET_COMBO_MAP[preset_code]["fillings"])
+    result: list[str] = []
+    for raw in raw_list or []:
+        key = str(raw).strip()
+        if not key:
+            continue
+        if key in FILLING_RULES:
+            result.append(key)
+        elif key in FILLING_ALIAS_MAP:
+            result.append(FILLING_ALIAS_MAP[key])
+        else:
+            # 优先长别名匹配（避免“奥利奥碎+法芙娜脆豆”被短词误匹配）
+            matched = next(
+                (code for alias, code in sorted(FILLING_ALIAS_MAP.items(), key=lambda kv: -len(kv[0])) if alias in key),
+                None,
+            )
+            result.append(matched or key)
+    return result or ["strawberry", "taro_paste"]
 
 
 def _normalize_addons(addons: list[str] | None) -> list[str]:
@@ -188,12 +247,13 @@ def _to_json(data: Any) -> str:
 mcp = _MCPServerBase(
     name="bakedesk",
     instructions=(
-        "你是校园私房定制蛋糕店「焙单助手 BakeDesk」的智能排单与备料管家。"
-        "当用户发来抖音/小红书/微信私信里的定制口语时，请严格按顺序调用工具："
-        "1) 先调用 check_capacity_and_stock 核查档期是否会爆单及冰箱原料是否充足；"
-        "2) 再调用 calculate_cake_quote 获取代码精确报价、定金及过敏冲突检查（绝不自行心算价格）；"
-        "3) 确认可接单且无过敏冲突后，调用 manage_cake_order(action='create') 落单写入共享数据库；"
-        "4) 当店主推进进度或询问明天买什么原料时，分别调用 manage_cake_order(action='update_status') 或 get_restock_and_ops_brief。"
+        "你是校园私房定制蛋糕店「焙单助手 BakeDesk Atelier」的智能排单与备料管家。"
+        "蛋糕支持 4 款现烤戚风胚（原味/斑斓/红茶/可可）+ 16 款双层自由搭配夹心（芒果/青提/火龙果/蜜瓜/草莓/蓝莓酱/榴莲/抹茶冻/芋泥/肉松/薄脆巧克力豆/奥利奥法芙娜脆豆/法芙娜榛子巧克力薄脆/葡萄脆啵啵/黄桃/烤布蕾）。"
+        "收到顾客私信定制口语时，严格按顺序调用工具："
+        "1) 先调用 check_capacity_and_stock 查档期防爆单与原料存货；"
+        "2) 再调用 calculate_cake_quote 精准算价（含按尺寸阶梯加价）与过敏冲突校验；"
+        "3) 确认无冲突后调用 manage_cake_order(action='create') 落单；"
+        "4) 推进进度或晚间盘点采购单分别调用 manage_cake_order(action='update_status') 与 get_restock_and_ops_brief。"
     ),
 )
 
@@ -201,23 +261,26 @@ mcp = _MCPServerBase(
 @mcp.tool(
     name="check_capacity_and_stock",
     description=(
-        "核查指定日期是否还有足够产能接单（防爆单），并叠加本单配方 BOM 核对冰箱现有原料存货是否够用。"
-        "可选尺寸：4 / 6 / 8 寸；口味支持编码或中文（红颜草莓麻薯/手捣荔浦芋泥紫米/杨枝甘露爆珠芒果/海盐奥利奥脆珠/意式开心果树莓/宇治抹茶栗子奶冻）。"
+        "核查指定日期产能防爆单，并按所选戚风胚（原味/斑斓/红茶/可可）和1-2层自由夹心折算 BOM，核对冰箱存货是否充足。"
     ),
 )
 def tool_check_capacity_and_stock(
     delivery_date: str,
     size_inch: int = 6,
-    flavor_code: str = "strawberry_mochi",
+    sponge_code: str = "original",
+    fillings: list[str] | None = None,
     addons: list[str] | None = None,
+    preset_code: str = "",
 ) -> str:
-    """检查档期防爆单与原料存货充足度。"""
     _ensure_ready_db()
     try:
+        sp = _normalize_sponge(sponge_code)
+        fl = _normalize_fillings(fillings, preset_code or None)
         res = svc_check_capacity_and_stock(
             delivery_date=delivery_date.strip(),
             size_inch=int(size_inch),
-            flavor_code=_normalize_flavor(flavor_code),
+            sponge_code=sp,
+            fillings=fl,
             addons=_normalize_addons(addons),
         )
         return _to_json({"ok": True, **res})
@@ -228,23 +291,26 @@ def tool_check_capacity_and_stock(
 @mcp.tool(
     name="calculate_cake_quote",
     description=(
-        "根据标准价目表精准计算定制蛋糕总价、30%定金、尾款与耗材 BOM，并自动校验高危过敏冲突。"
-        "交付方式 delivery_type 支持 pickup（工作室自提）或 campus_delivery（校门口冷链配送+8元）。"
+        "根据标准价目表精准计算总价、30%定金与耗材 BOM（支持 4 款戚风胚加价 + 16 款自由夹心按尺寸阶梯加价 + 配件 + 配送费），并逐层校验高危过敏冲突。"
     ),
 )
 def tool_calculate_cake_quote(
     size_inch: int = 6,
-    flavor_code: str = "strawberry_mochi",
+    sponge_code: str = "original",
+    fillings: list[str] | None = None,
     addons: list[str] | None = None,
     delivery_type: str = "pickup",
     allergies: str = "",
+    preset_code: str = "",
 ) -> str:
-    """精准算价与过敏冲突拦截校验。"""
     _ensure_ready_db()
     try:
+        sp = _normalize_sponge(sponge_code)
+        fl = _normalize_fillings(fillings, preset_code or None)
         res = calculate_quote(
             size_inch=int(size_inch),
-            flavor_code=_normalize_flavor(flavor_code),
+            sponge_code=sp,
+            fillings=fl,
             addons=_normalize_addons(addons),
             delivery_type=_normalize_delivery_type(delivery_type),
             allergies=allergies or "",
@@ -258,9 +324,9 @@ def tool_calculate_cake_quote(
     name="manage_cake_order",
     description=(
         "统一读写定制蛋糕排单台账（与网页看板实时共用同一 SQLite）。"
-        "action='create'：从私信口语落单（强制防爆单与过敏校验，写入 source='mcp_dm'）；"
-        "action='update_status'：更新订单进度（accepted/prepping/making/ready/completed/cancelled），首次进入 prepping 自动扣减库存，并同步顾客端快递进度条；"
-        "action='query'：按单号、顾客称呼、日期或状态查询订单。"
+        "action='create'：落单写入 source='mcp_dm'（支持 sponge_code 胚体 + fillings 双层自由夹心）；"
+        "action='update_status'：更新订单进度（accepted/prepping/making/ready/completed/cancelled），首次备料自动扣料并同步顾客进度条；"
+        "action='query'：按单号/昵称/日期查询订单。"
     ),
 )
 def tool_manage_cake_order(
@@ -273,7 +339,9 @@ def tool_manage_cake_order(
     delivery_type: str = "pickup",
     delivery_address: str = "",
     size_inch: int = 6,
-    flavor_code: str = "strawberry_mochi",
+    sponge_code: str = "original",
+    fillings: list[str] | None = None,
+    preset_code: str = "",
     frosting_color: str = "ivory",
     addons: list[str] | None = None,
     card_text: str = "",
@@ -282,13 +350,14 @@ def tool_manage_cake_order(
     new_status: str = "",
     status_note: str = "",
 ) -> str:
-    """创建定制单、推进订单状态或查询台账。"""
     _ensure_ready_db()
     act = (action or "").strip().lower()
     try:
         if act == "create":
             d_str = delivery_date.strip() or (date.today() + timedelta(days=1)).isoformat()
             dtype = _normalize_delivery_type(delivery_type)
+            sp = _normalize_sponge(sponge_code)
+            fl = _normalize_fillings(fillings, preset_code or None)
             created = create_order(
                 customer_name=customer_name or "私信顾客",
                 customer_phone_tail=customer_phone_tail or "0000",
@@ -297,7 +366,9 @@ def tool_manage_cake_order(
                 delivery_type=dtype,
                 delivery_address=delivery_address or ("西门保安亭" if dtype == "campus_delivery" else ""),
                 size_inch=int(size_inch),
-                flavor_code=_normalize_flavor(flavor_code),
+                sponge_code=sp,
+                fillings=fl,
+                preset_code=preset_code or None,
                 frosting_color=_normalize_frosting(frosting_color),
                 addons=_normalize_addons(addons),
                 card_text=card_text or "",
@@ -309,14 +380,13 @@ def tool_manage_cake_order(
                 {
                     "ok": True,
                     "action": "create",
-                    "message": f"已成功落单 {created['id']}，刷新网页看板与顾客进度页即可实时查看！",
+                    "message": f"已成功落单 {created['id']}（请将此专属单号发给顾客查进度），刷新网页看板实时可见！",
                     "order": created,
                 }
             )
 
         if act == "update_status":
             target_id = order_id.strip()
-            # 支持店主只说顾客名字（如“把小鹿那单改成制作中”）自动匹配最近活跃订单
             if not target_id and customer_name.strip():
                 matched = list_orders(query=customer_name.strip(), limit=5)
                 active = [o for o in matched if o["status"] not in ("completed", "cancelled")]
@@ -363,7 +433,7 @@ def tool_manage_cake_order(
 @mcp.tool(
     name="get_restock_and_ops_brief",
     description=(
-        "扫描指定日期（默认明天）及未来 days_ahead 天内的待制作订单，按配方 BOM 精确核算冰箱原料缺口，"
+        "扫描指定日期（默认明天）及未来 days_ahead 天内的待制作自由混搭订单，按配方 BOM 精确核算冰箱原料缺口，"
         "输出可直接采购的补货清单（含克数/个数与预计采购费用）、高危忌口红名单与分时段制作排程简报。"
     ),
 )
@@ -371,7 +441,6 @@ def tool_get_restock_and_ops_brief(
     target_date: str = "",
     days_ahead: int = 2,
 ) -> str:
-    """输出原料补货采购清单、高危忌口与每日制作排程简报。"""
     _ensure_ready_db()
     try:
         brief = get_ops_and_restock_brief(
