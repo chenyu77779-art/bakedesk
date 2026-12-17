@@ -245,10 +245,28 @@ button, input, select {
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* ---------------- 顾客类小程序外壳 ---------------- */
+/* ---------------- 顾客类小程序外壳 + 宽屏左台右选分屏工作台 ---------------- */
 .miniapp-shell {
-  max-width: 680px;
+  max-width: 1080px;
   margin: 0 auto;
+}
+
+#custPanelTrack {
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.diy-workbench {
+  display: grid;
+  grid-template-columns: 420px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.diy-stage-column {
+  position: sticky;
+  top: 74px;
+  z-index: 25;
 }
 
 .miniapp-banner {
@@ -331,14 +349,12 @@ button, input, select {
 
 /* ---------------- 互动 DIY 蛋糕工坊预览台（法式轻奢小资沙龙感） ---------------- */
 .diy-stage-card {
-  position: sticky;
-  top: 66px;
-  z-index: 20;
+  position: relative;
   background: radial-gradient(circle at 50% 18%, #fffefb 0%, #fff6ec 58%, #fbede0 100%);
   border: 1.5px solid #e6cdb6;
   border-radius: 24px;
-  padding: 15px 16px 10px;
-  margin-bottom: 14px;
+  padding: 15px 16px 14px;
+  margin-bottom: 0;
   box-shadow: 0 12px 32px rgba(107, 63, 35, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.9);
   transition: border-color 0.25s ease, box-shadow 0.25s ease;
   overflow: hidden;
@@ -601,7 +617,7 @@ button, input, select {
 
 /* ---------------- 表单卡片与组件 ---------------- */
 .order-form {
-  padding-bottom: 112px;
+  padding-bottom: 24px;
 }
 
 .form-card {
@@ -933,23 +949,20 @@ button, input, select {
   font-weight: 700;
 }
 
-/* 底部悬浮小程序结算条 */
+/* 实时核价结算栏：桌面端内嵌在左侧互动台底部（永不遮挡表单！），手机端自动吸底悬浮 */
 .sticky-checkout {
-  position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: 14px;
-  width: min(652px, calc(100vw - 24px));
+  margin-top: 10px;
   background: #2f1e15;
   color: #fff;
-  border-radius: 18px;
-  padding: 10px 14px;
+  border-radius: 16px;
+  padding: 11px 13px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  box-shadow: 0 12px 28px rgba(47, 30, 21, 0.34);
-  z-index: 35;
+  gap: 10px;
+  box-shadow: 0 8px 20px rgba(47, 30, 21, 0.22);
+  position: relative;
+  z-index: 2;
 }
 
 .checkout-total {
@@ -1936,19 +1949,71 @@ button, input, select {
   color: var(--text);
 }
 
-/* ---------------- 手机窄屏响应式适配（不溢出） ---------------- */
+/* ---------------- 平板与手机窄屏响应式适配（顶部紧凑吸顶互动台，边滑边看蛋糕动画！） ---------------- */
+@media (max-width: 920px) {
+  .diy-workbench {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .diy-stage-column {
+    position: sticky;
+    top: 56px;
+    z-index: 28;
+  }
+
+  .diy-stage-card {
+    padding: 10px 12px 8px;
+    border-radius: 18px;
+    box-shadow: 0 10px 24px rgba(107, 63, 35, 0.16);
+  }
+
+  .atelier-watermark {
+    display: none;
+  }
+
+  .cake-svg {
+    max-width: 210px;
+    max-height: 158px;
+  }
+
+  .cake-action-caption {
+    font-size: 11px;
+    padding: 2px 9px;
+  }
+
+  .diy-live-spec {
+    font-size: 13.5px;
+  }
+
+  .order-form {
+    padding-bottom: 96px;
+  }
+
+  /* 手机端结算栏吸底悬浮，给上方紧凑蛋糕台腾出空间 */
+  .sticky-checkout {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: 8px;
+    width: calc(100vw - 20px);
+    margin-top: 0;
+    z-index: 36;
+    padding: 9px 12px;
+  }
+}
+
 @media (max-width: 760px) {
   .kpi-grid { grid-template-columns: repeat(2, 1fr); }
   .brief-grid { grid-template-columns: 1fr; }
   .merch-order-list { grid-template-columns: 1fr; }
-  .option-grid.cols-3 { grid-template-columns: 1fr; }
+  .option-grid.cols-3 { grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .option-grid.cols-2 { grid-template-columns: 1fr; }
   .two-col-inputs { grid-template-columns: 1fr; }
-  .diy-stage-card { position: static; }
   .topbar-inner { padding: 8px 12px; }
   .role-btn { padding: 6px 10px; font-size: 12px; }
-  .sticky-checkout { bottom: 8px; padding: 9px 12px; }
   .checkout-total #quoteTotalPrice { font-size: 20px; }
   .primary-cta { padding: 10px 14px; font-size: 13px; }
   .step-label { font-size: 10px; }
+  .opt-card { padding: 8px 9px; }
 }
