@@ -1737,6 +1737,13 @@ async function syncAllData(silent = false) {
 
 // ---------------- 初始化与事件绑定 ----------------
 async function bootstrap() {
+  // 支持 ?mode=customer 纯净顾客链接（发给手机/同学模拟真实顾客点单，自动隐藏商家端切换入口）
+  const urlMode = new URLSearchParams(window.location.search).get("mode");
+  if (urlMode === "customer") {
+    const roleSwitchEl = document.querySelector(".role-switch");
+    if (roleSwitchEl) roleSwitchEl.classList.add("hidden");
+  }
+
   $("btnRoleCustomer").addEventListener("click", () => switchRole("customer"));
   $("btnRoleMerchant").addEventListener("click", () => switchRole("merchant"));
   $("btnGlobalSync").addEventListener("click", () => syncAllData(false));
