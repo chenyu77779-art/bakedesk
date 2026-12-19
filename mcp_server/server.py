@@ -229,8 +229,14 @@ def _normalize_slot(raw: str) -> str:
 
 def _normalize_delivery_type(raw: str) -> str:
     key = (raw or "pickup").strip().lower()
-    if key in ("campus_delivery", "delivery") or any(w in key for w in ("配送", "送", "外卖", "校门")):
-        return "campus_delivery"
+    if key in ("delivery_3km", "delivery_6km", "delivery_far", "pickup"):
+        return key
+    if "超6" in key or "闪送" in key or "远" in key or "到付" in key:
+        return "delivery_far"
+    if any(w in key for w in ("6公里", "5公里", "4公里", "3-6", "3~6", "跨区")):
+        return "delivery_6km"
+    if key in ("campus_delivery", "delivery") or any(w in key for w in ("配送", "送", "外卖", "校门", "3公里")):
+        return "delivery_3km"
     return "pickup"
 
 

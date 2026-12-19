@@ -28,25 +28,45 @@ def demo_db(tmp_path):
 
 
 def test_quote_calculation_precision():
-    """验证 6寸 鲜榨斑斓胚(+10) + 意式开心果酱(+20) + 红颜草莓(+0) + 皇冠(+15) + 丝绒蝴蝶结(+12) + 校门配送(+8) 精确算价。"""
+    """验证 6寸 鲜榨斑斓胚(+10) + 意式开心果酱(+20) + 红颜草莓(+0) + 皇冠(+15) + 丝绒蝴蝶结(+12) + 3-6公里专送(+12) 与 3公里内免费(+0)。"""
     q = calculate_quote(
         size_inch=6,
         sponge_code="pandan",
         fillings=["pistachio_cream", "strawberry"],
         addons=["crown_topper", "ribbon_bow"],
-        delivery_type="campus_delivery",
+        delivery_type="delivery_6km",
         allergies="少糖",
     )
-    # 158 + 10 + 20 + 0 + (15 + 12) + 8 = 223.0; deposit = floor(223 * 0.3) = 66
-    assert q["total_price"] == 223.0
-    assert q["deposit_required"] == 66.0
-    assert q["balance_due"] == 157.0
+    # 158 + 10 + 20 + 0 + (15 + 12) + 12 = 227.0; deposit = floor(227 * 0.3) = 68
+    assert q["total_price"] == 227.0
+    assert q["deposit_required"] == 68.0
+    assert q["balance_due"] == 159.0
     assert q["capacity_cost"] == 1.0
     assert q["allergy_conflict_warning"] is None
     assert q["bom_ingredients"]["cream"] == 280.0
     assert q["bom_ingredients"]["pistachio_paste"] == 80.0
     assert q["bom_ingredients"]["strawberry"] == 120.0
     assert q["bom_ingredients"]["sponge_pandan"] == 1.0
+
+    # 3公里内免配送费（¥0）及兼容旧编码 campus_delivery
+    q_free = calculate_quote(
+        size_inch=6,
+        sponge_code="pandan",
+        fillings=["pistachio_cream", "strawberry"],
+        addons=["crown_topper", "ribbon_bow"],
+        delivery_type="delivery_3km",
+    )
+    assert q_free["total_price"] == 215.0
+    assert q_free["breakdown"]["delivery_fee"] == 0.0
+
+    q_far = calculate_quote(
+        size_inch=6,
+        sponge_code="original",
+        fillings=["strawberry", "taro_paste"],
+        delivery_type="delivery_far",
+    )
+    assert q_far["total_price"] == 158.0
+    assert q_far["delivery_badge"] == "运费实结"
 
 
 def test_tiered_filling_price_by_size():
@@ -149,7 +169,9 @@ def test_shortage_calculation_and_restock(demo_db):
     tomorrow = (anchor + timedelta(days=1)).isoformat()
 
     report = get_inventory_and_shortage_report(target_date=tomorrow, days_ahead=1, db_path=db_file)
+    assert report["categories"] == ["乳品与鲜果", "流心与脆脆", "现烤蛋糕胚", "盒与配件"]
     cream_item = next(i for i in report["ingredients"] if i["code"] == "cream")
+    assert cream_item["category"] == "乳品与鲜果"
     assert cream_item["needed_qty"] == 1120.0
     assert cream_item["shortage_qty"] == 500.0
     assert cream_item["status"] == "critical"

@@ -16,7 +16,11 @@ const state = {
   summary: null,
   inventoryReport: null,
   showAllPills: false,
-  fillingCategory: "all",
+  showAllInvLogs: false,
+  invCategory: "need_restock",
+  invCategoryTouched: false,
+  fillingCategory: "鲜果",
+  creamSubTab: "flavor", // flavor | color | addon
   activeFillingSlot: 0,
   form: {
     delivery_date: "",
@@ -44,6 +48,7 @@ const state = {
   trackMode: "order_id",
   activeTrackParams: null,
   restockTarget: null,
+  restockMode: "add", // add | sub
   photoUploadOrder: null,
   photoDraftDataUrl: "",
   inspireCursor: { bestie: 0, love: 0, grad: 0 },
@@ -161,6 +166,24 @@ function getSelectedFillingsList() {
   return state.form.fillings.slice(0, getMaxLayers()).filter(Boolean);
 }
 
+function isDeliveryOrder(deliveryType) {
+  return Boolean(deliveryType && deliveryType !== "pickup");
+}
+
+function buildDirectTrackUrl(orderId) {
+  return `${window.location.origin}/?mode=customer&track=${encodeURIComponent(orderId)}`;
+}
+
+function switchCreamSubTab(tabName) {
+  state.creamSubTab = tabName;
+  document.querySelectorAll("#creamCatTabs [data-ccat]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.ccat === tabName);
+  });
+  document.querySelectorAll("[data-cream-panel]").forEach((panel) => {
+    panel.classList.toggle("active", panel.dataset.creamPanel === tabName);
+  });
+}
+
 // ---------------- 手机端主动预览弹窗（仅用户点击「🎂 看蛋糕」时打开） ----------------
 function openCakePreviewModal() {
   $("diyStageColumn").classList.add("spotlight-open");
@@ -194,7 +217,7 @@ function updateSidebarNavBadges() {
   const hasRef = Boolean(state.form.reference_image_data_url);
   const hasCard = Boolean(state.form.card_text.trim());
   const hasAllergy = Boolean(state.form.allergies.trim());
-  $("navMetaNotes").textContent = hasRef ? "有参考图" : hasAllergy ? "有忌口" : hasCard ? "已写字" : "可选";
+  $("navMetaNotes").textContent = hasRef ? "有参考图" : hasAllergy ? "有忌口" : hasCard ? "已写字" : "写字/传图";
 
   const custName = $("inputCustomerName")?.value.trim();
   $("navMetaCheckout").textContent = state.form.delivery_date
@@ -578,18 +601,28 @@ function renderCatalogOptions() {
   const cat = state.catalog;
   if (!cat) return;
 
-  // 1. 纠结党 6 款热门零踩雷特调
+  // 1. 主理人搭配 6 款（附对应食材实拍迷你圆图，精致克制）
   $("presetGrid").innerHTML = cat.presets
-    .map(
-      (p) => `
+    .map((p) => {
+      const spImg = cat.sponges.find((s) => s.code === p.sponge_code)?.image;
+      const flImgs = (p.fillings || [])
+        .map((code) => cat.fillings.find((f) => f.code === code)?.image)
+        .filter(Boolean);
+      const thumbs = [spImg, ...flImgs].filter(Boolean).slice(0, 4);
+      return `
       <button type="button" class="preset-card ${state.form.preset_code === p.code ? "selected" : ""}" data-preset="${p.code}">
-        <div class="preset-title-row">
-          <span class="preset-name">${escapeHtml(p.name)}</span>
+        <div class="preset-thumb-strip">
+          <div class="preset-thumbs">
+            ${thumbs.map((src) => `<img class="preset-mini-img" src="${src}" alt="" loading="lazy" />`).join("")}
+          </div>
           <span class="opt-tag ${p.badge.includes("坚果") ? "nut" : ""}">${escapeHtml(p.badge)}</span>
         </div>
+        <div class="preset-title-row">
+          <span class="preset-name">${escapeHtml(p.name)}</span>
+        </div>
         <span class="opt-desc">${escapeHtml(p.desc)}</span>
-      </button>`
-    )
+      </button>`;
+    })
     .join("");
   $("presetGrid").querySelectorAll("[data-preset]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -641,19 +674,21 @@ function renderCatalogOptions() {
     });
   });
 
-  // 4. 4 款现烤风味胚
+  // 4. 4 款现烤风味胚（配真实戚风胚微距实拍图）
   $("spongeGrid").innerHTML = cat.sponges
     .map(
       (sp) => `
-      <button type="button" class="opt-card ${state.form.sponge_code === sp.code ? "selected" : ""}" data-sponge="${sp.code}">
-        <div class="opt-title-row">
-          <span class="opt-title" style="display:inline-flex;align-items:center;gap:6px;">
-            <span class="filling-dot" style="background:${sp.hex_side_a}"></span>
-            ${escapeHtml(sp.name)}
-          </span>
-          <span class="opt-price">${sp.extra_price > 0 ? `+¥${sp.extra_price}` : "默认"}</span>
+      <button type="button" class="opt-card photo-card ${state.form.sponge_code === sp.code ? "selected" : ""}" data-sponge="${sp.code}">
+        <div class="ing-thumb-wrap round">
+          <img class="ing-thumb" src="${escapeHtml(sp.image)}" alt="${escapeHtml(sp.name)}" loading="lazy" />
         </div>
-        <span class="opt-desc">${escapeHtml(sp.desc)}</span>
+        <div class="photo-card-body">
+          <div class="opt-title-row">
+            <span class="opt-title">${escapeHtml(sp.name)}</span>
+            <span class="opt-price">${sp.extra_price > 0 ? `+¥${sp.extra_price}` : "默认"}</span>
+          </div>
+          <span class="opt-desc">${escapeHtml(sp.desc)}</span>
+        </div>
       </button>`
     )
     .join("");
@@ -667,14 +702,11 @@ function renderCatalogOptions() {
     });
   });
 
-  // 5. 16 款自由夹心
+  // 5. 16 款自由夹心（按 3 个独立分类展示，配暖白底圆形微距实拍小图）
   renderFillingSlotsBar();
   const maxL = getMaxLayers();
   const activeFillings = state.form.fillings.slice(0, maxL);
-  const visibleFillings =
-    state.fillingCategory === "all"
-      ? cat.fillings
-      : cat.fillings.filter((f) => f.category === state.fillingCategory);
+  const visibleFillings = cat.fillings.filter((f) => f.category === state.fillingCategory);
 
   $("fillingGrid").innerHTML = visibleFillings
     .map((fl) => {
@@ -684,18 +716,24 @@ function renderCatalogOptions() {
         .filter(Boolean);
       const selected = hitLayers.length > 0;
       return `
-        <button type="button" class="opt-card ${selected ? "selected" : ""}" data-filling="${fl.code}">
-          <div class="opt-title-row">
-            <span class="opt-title" style="display:inline-flex;align-items:center;gap:5px;">
-              <span class="filling-dot" style="background:${fl.color}"></span>
-              ${escapeHtml(fl.name)}
-            </span>
-            <span class="opt-price">${extra > 0 ? `+¥${extra}` : "免费选"}</span>
+        <button type="button" class="opt-card photo-card ${selected ? "selected" : ""}" data-filling="${fl.code}">
+          <div class="ing-thumb-wrap round">
+            <img class="ing-thumb" src="${escapeHtml(fl.image)}" alt="${escapeHtml(fl.name)}" loading="lazy" />
           </div>
-          <span class="opt-desc">${escapeHtml(fl.desc)}</span>
-          <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:2px;">
-            ${hitLayers.length ? `<span class="opt-tag">${hitLayers.join("+")}</span>` : ""}
-            ${fl.contains_nuts ? `<span class="opt-tag nut">🥜 含坚果</span>` : ""}
+          <div class="photo-card-body">
+            <div class="opt-title-row">
+              <span class="opt-title">${escapeHtml(fl.name)}</span>
+              <span class="opt-price">${extra > 0 ? `+¥${extra}` : "免费选"}</span>
+            </div>
+            <span class="opt-desc">${escapeHtml(fl.desc)}</span>
+            ${
+              hitLayers.length || fl.contains_nuts
+                ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:2px;">
+                    ${hitLayers.length ? `<span class="opt-tag">${hitLayers.join("+")}</span>` : ""}
+                    ${fl.contains_nuts ? `<span class="opt-tag nut">含坚果</span>` : ""}
+                  </div>`
+                : ""
+            }
           </div>
         </button>`;
     })
@@ -715,17 +753,22 @@ function renderCatalogOptions() {
     });
   });
 
-  // 6. 5 款奶油基底口味
+  // 6. 5 款奶油基底口味（带奶花实拍小图）
   $("creamFlavorGrid").innerHTML = cat.cream_flavors
     .map(
       (cf) => `
-      <button type="button" class="opt-card ${state.form.cream_flavor === cf.code ? "selected" : ""}" data-cream-flavor="${cf.code}">
-        <div class="opt-title-row">
-          <span class="opt-title">${escapeHtml(cf.name)}</span>
-          <span class="opt-price">${cf.extra_price > 0 ? `+¥${cf.extra_price}` : "默认"}</span>
+      <button type="button" class="opt-card photo-card ${state.form.cream_flavor === cf.code ? "selected" : ""}" data-cream-flavor="${cf.code}">
+        <div class="ing-thumb-wrap round">
+          <img class="ing-thumb" src="${escapeHtml(cf.image)}" alt="${escapeHtml(cf.name)}" loading="lazy" />
         </div>
-        <span class="opt-desc">${escapeHtml(cf.desc)}</span>
-        ${cf.contains_nuts ? `<span class="opt-tag nut">🥜 含坚果</span>` : ""}
+        <div class="photo-card-body">
+          <div class="opt-title-row">
+            <span class="opt-title">${escapeHtml(cf.name)}</span>
+            <span class="opt-price">${cf.extra_price > 0 ? `+¥${cf.extra_price}` : "默认"}</span>
+          </div>
+          <span class="opt-desc">${escapeHtml(cf.desc)}</span>
+          ${cf.contains_nuts ? `<span class="opt-tag nut">含坚果</span>` : ""}
+        </div>
       </button>`
     )
     .join("");
@@ -775,15 +818,22 @@ function renderCatalogOptions() {
     });
   });
 
-  // 9. DIY 配件
+  // 9. DIY 装饰配件（带实拍小图 + 计数角标）
+  $("creamAddonTabCount").textContent = state.form.addons.length ? `(${state.form.addons.length})` : "";
   $("addonGrid").innerHTML = cat.addons
     .map((ad) => {
       const picked = state.form.addons.includes(ad.code);
       return `
-        <button type="button" class="opt-card ${picked ? "selected" : ""}" data-addon="${ad.code}">
-          <div class="opt-title-row">
-            <span class="opt-title">${picked ? "✓ " : "+ "}${escapeHtml(ad.name)}</span>
-            <span class="opt-price">+¥${ad.price}</span>
+        <button type="button" class="opt-card photo-card ${picked ? "selected" : ""}" data-addon="${ad.code}">
+          <div class="ing-thumb-wrap">
+            <img class="ing-thumb" src="${escapeHtml(ad.image)}" alt="${escapeHtml(ad.name)}" loading="lazy" />
+          </div>
+          <div class="photo-card-body">
+            <div class="opt-title-row">
+              <span class="opt-title">${picked ? "✓ " : ""}${escapeHtml(ad.name)}</span>
+              <span class="opt-price">+¥${ad.price}</span>
+            </div>
+            <span class="opt-desc">${picked ? "已加入装点" : "点选添加"}</span>
           </div>
         </button>`;
     })
@@ -804,7 +854,7 @@ function renderCatalogOptions() {
     });
   });
 
-  // 10. 交付时段 & 方式
+  // 10. 交付时段 & 真实私房蛋糕交付方式（到店自提 vs 同城专送 3 档距离）
   $("slotPills").innerHTML = cat.delivery_slots
     .map(
       (slot) => `
@@ -820,22 +870,37 @@ function renderCatalogOptions() {
     });
   });
 
-  $("deliveryTypePills").innerHTML = cat.delivery_types
-    .map(
-      (dt) => `
-      <button type="button" class="pill-btn ${state.form.delivery_type === dt.code ? "selected" : ""}" data-dtype="${dt.code}">
-        ${escapeHtml(dt.name)}${dt.fee > 0 ? ` (+¥${dt.fee})` : " (免费)"}
-      </button>`
-    )
+  const isDeliv = isDeliveryOrder(state.form.delivery_type);
+  document.querySelectorAll("#deliveryModeTabs [data-dmode]").forEach((btn) => {
+    btn.classList.toggle("selected", (btn.dataset.dmode === "delivery") === isDeliv);
+  });
+  $("pickupHintBox").classList.toggle("hidden", isDeliv);
+  $("addressFieldWrap").classList.toggle("hidden", !isDeliv);
+
+  const deliveryTiers = cat.delivery_types.filter((dt) => dt.requires_address);
+  $("deliveryTierPills").innerHTML = deliveryTiers
+    .map((dt) => {
+      const label =
+        dt.code === "delivery_3km" ? "3公里内" : dt.code === "delivery_6km" ? "3–6公里" : "超出6公里";
+      return `
+      <button type="button" class="delivery-tier-btn ${state.form.delivery_type === dt.code ? "selected" : ""}" data-dtier="${dt.code}">
+        <strong>${label}</strong>
+        <span class="tier-badge">${escapeHtml(dt.badge || (dt.fee > 0 ? `+¥${dt.fee}` : "免配送费"))}</span>
+      </button>`;
+    })
     .join("");
-  $("deliveryTypePills").querySelectorAll("[data-dtype]").forEach((btn) => {
+  $("deliveryTierPills").querySelectorAll("[data-dtier]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      state.form.delivery_type = btn.dataset.dtype;
-      $("addressFieldWrap").classList.toggle("hidden", state.form.delivery_type !== "campus_delivery");
+      state.form.delivery_type = btn.dataset.dtier;
       renderCatalogOptions();
       refreshQuoteAndGuard();
     });
   });
+
+  const activeTierObj = deliveryTiers.find((d) => d.code === state.form.delivery_type);
+  if (activeTierObj) {
+    $("deliveryTierHint").textContent = `${activeTierObj.desc}；建议将送达时间选在开吃前 1–2 小时。`;
+  }
 
   updateSidebarNavBadges();
 }
@@ -894,7 +959,9 @@ async function refreshQuoteAndGuard() {
     if (bd.fillings_extra > 0) parts.push(`特选夹心 +¥${bd.fillings_extra}`);
     if (bd.cream_extra > 0) parts.push(`特调奶油 +¥${bd.cream_extra}`);
     if (bd.addons_total > 0) parts.push(`配件 +¥${bd.addons_total}`);
-    if (bd.delivery_fee > 0) parts.push(`配送 +¥${bd.delivery_fee}`);
+    if (bd.delivery_fee > 0) parts.push(`专送 +¥${bd.delivery_fee}`);
+    else if (quote.delivery_type === "delivery_3km") parts.push("3公里内免配送费");
+    else if (quote.delivery_type === "delivery_far") parts.push("闪送运费按实际另结");
     $("quoteBreakdownText").textContent = parts.join(" · ");
 
     const pickedDay = state.calendar.find((d) => d.date === state.form.delivery_date);
@@ -956,8 +1023,8 @@ async function handleCustomerSubmit(e) {
     return;
   }
   const deliveryAddress = $("inputAddress").value.trim();
-  if (state.form.delivery_type === "campus_delivery" && !deliveryAddress) {
-    showToast("选择校门口配送时请填写配送地点", "warn");
+  if (isDeliveryOrder(state.form.delivery_type) && !deliveryAddress) {
+    showToast("选择同城专送时请填写详细收货地址", "warn");
     switchDiySection("checkout");
     setTimeout(() => $("inputAddress").focus(), 100);
     return;
@@ -1000,8 +1067,8 @@ async function handleCustomerSubmit(e) {
     $("modalOrderSummary").innerHTML = `
       <div><strong>定制配方：</strong>${created.size_inch}寸 ${escapeHtml(created.flavor_name)}</div>
       <div><strong>奶油甜度：</strong>${escapeHtml(created.cream_flavor_name)} · ${escapeHtml(created.frosting_color_name)} · ${escapeHtml(created.sweetness_name)}</div>
-      <div><strong>交付时间：</strong>${created.delivery_date} ${escapeHtml(created.delivery_slot)}</div>
-      <div><strong>金额确认：</strong>总价 ¥${created.total_price}（定金 ¥${created.deposit_paid}）</div>
+      <div><strong>交付方式：</strong>${created.delivery_date} ${escapeHtml(created.delivery_slot)}（${escapeHtml(created.delivery_type_name)}${created.delivery_address ? ` · ${escapeHtml(created.delivery_address)}` : ""}）</div>
+      <div><strong>金额确认：</strong>总价 ¥${created.total_price}（定金 ¥${created.deposit_paid}${created.delivery_type === "delivery_far" ? " · 闪送费另结" : ""}）</div>
       ${created.reference_photo_url ? `<div><strong>参考样式图：</strong>已附带上传给店主 🖼️</div>` : ""}
       ${created.allergies ? `<div class="text-danger"><strong>已红标忌口：</strong>${escapeHtml(created.allergies)}</div>` : ""}
     `;
@@ -1223,14 +1290,14 @@ const NEXT_STATUS_ACTION = {
 };
 
 function buildCustomerNotifyText(o) {
-  const deliveryHint =
-    o.delivery_type === "campus_delivery"
-      ? `预计 ${o.delivery_date} ${o.delivery_slot} 送到「${o.delivery_address}」`
-      : `请于 ${o.delivery_date} ${o.delivery_slot} 来工作室自提`;
+  const deliveryHint = isDeliveryOrder(o.delivery_type)
+    ? `预计 ${o.delivery_date} ${o.delivery_slot} 专送到「${o.delivery_address}」`
+    : `请于 ${o.delivery_date} ${o.delivery_slot} 来工作室自提`;
   const photoHint = o.finished_photo_url
-    ? "我刚上传了高清出炉实拍图，点开咱们的点单链接就能看到拍立得成品照和实时进度哦～"
-    : "点开咱们的点单链接就能随时查看实时制作进度哦～";
-  return `宝～你的 ${o.size_inch}寸 ${o.flavor_name} 蛋糕目前状态已是【${o.status_label}】啦！${deliveryHint}。${photoHint}（专属单号：${o.id}）🎂✨`;
+    ? "刚上传了高清出炉实拍图，点下方专属链接直接就能看到拍立得成品照和实时进度（不用输尾号）～"
+    : "点下方专属链接就能随时免输尾号查看实时制作进度～";
+  const directUrl = buildDirectTrackUrl(o.id);
+  return `宝～你的 ${o.size_inch}寸 ${o.flavor_name} 蛋糕目前状态已是【${o.status_label}】啦！${deliveryHint}。${photoHint}\n专属进度链接：${directUrl}（单号：${o.id}）🎂`;
 }
 
 function renderSlimOrderCard(o) {
@@ -1482,12 +1549,191 @@ async function loadMerchantOrders() {
   }
 }
 
+function updateRestockLivePreview() {
+  const ing = state.restockTarget;
+  const preview = $("restockLivePreview");
+  if (!ing || !preview) return;
+
+  const raw = $("inputRestockQty").value.trim();
+  const num = Number(raw);
+  if (!raw || Number.isNaN(num) || num <= 0) {
+    preview.className = "restock-live-preview";
+    preview.textContent = `当前库存 ${ing.stock_qty}${ing.unit}（水位 ${computeStockPercent(ing)}%）· 输入实际数量后实时预览更新结果`;
+    return;
+  }
+
+  const delta = state.restockMode === "sub" ? -num : num;
+  const nextStock = Math.max(0, Number((ing.stock_qty + delta).toFixed(1)));
+  const nextPct = computeStockPercent({ ...ing, stock_qty: nextStock });
+  const isSub = state.restockMode === "sub";
+  preview.className = `restock-live-preview ${isSub || nextStock < ing.needed_qty ? "warn" : ""}`;
+  preview.innerHTML = `${isSub ? "盘点扣减" : "采买后"}库存：<strong>${ing.stock_qty}${escapeHtml(ing.unit)} → ${nextStock}${escapeHtml(ing.unit)}</strong> · 预计水位 <strong>${nextPct}%</strong>${
+    ing.needed_qty > 0 && nextStock < ing.needed_qty
+      ? `（距离待做总需求 ${ing.needed_qty}${escapeHtml(ing.unit)} 还差 ${(ing.needed_qty - nextStock).toFixed(1)}${escapeHtml(ing.unit)}）`
+      : " ✓"
+  }`;
+}
+
+function openRestockModal(ing) {
+  if (!ing) return;
+  state.restockTarget = ing;
+  state.restockMode = "add";
+
+  document.querySelectorAll("#restockModeTabs [data-rmode]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.rmode === "add");
+  });
+  $("restockModalTitle").textContent = `记录补货 · ${ing.name}`;
+  $("restockModalSub").textContent = `当前库存 ${ing.stock_qty}${ing.unit} · 近两日待做需 ${ing.needed_qty}${ing.unit}${
+    ing.recommended_buy_qty > 0 ? ` · 建议至少补 ${ing.recommended_buy_qty}${ing.unit}` : " · 状态健康"
+  }`;
+  $("restockQtyLabel").textContent = `本次实际采买数量（单位：${ing.unit}）`;
+  $("inputRestockQty").value = "";
+  $("inputRestockQty").placeholder = `买了多少填多少（如 ${ing.recommended_buy_qty > 0 ? ing.recommended_buy_qty : ing.unit === "g" ? 500 : 5}）`;
+  $("inputRestockReason").value = "采购补货入库";
+
+  // 辅助快捷填入小胶囊（只帮填输入框，不自动提交，随时可修改）
+  const quickOptions = [];
+  if (ing.recommended_buy_qty > 0) {
+    quickOptions.push({ qty: ing.recommended_buy_qty, label: `填建议量 (${ing.recommended_buy_qty}${ing.unit})` });
+  }
+  if (ing.unit === "g") {
+    quickOptions.push({ qty: 500, label: "500g (1斤)" });
+    quickOptions.push({ qty: 1000, label: "1000g (1盒/大袋)" });
+  } else {
+    quickOptions.push({ qty: 5, label: `5${ing.unit}` });
+    quickOptions.push({ qty: 10, label: `10${ing.unit}` });
+  }
+
+  const chipsWrap = $("restockQuickChips");
+  chipsWrap.innerHTML = quickOptions
+    .map(
+      (opt) =>
+        `<button type="button" class="chip-btn" data-fill-restock="${opt.qty}">${escapeHtml(opt.label)}</button>`
+    )
+    .join("");
+  chipsWrap.querySelectorAll("[data-fill-restock]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $("inputRestockQty").value = btn.dataset.fillRestock;
+      updateRestockLivePreview();
+      $("inputRestockQty").focus();
+    });
+  });
+
+  updateRestockLivePreview();
+  $("restockModal").classList.remove("hidden");
+  setTimeout(() => $("inputRestockQty").focus(), 40);
+}
+
+function renderInventoryTableByCategory() {
+  const report = state.inventoryReport;
+  if (!report) return;
+
+  const needItems = report.ingredients.filter((i) => i.status !== "ok");
+  const categories = report.categories || ["乳品与鲜果", "流心与脆脆", "现烤蛋糕胚", "盒与配件"];
+  if (!state.invCategoryTouched && state.invCategory === "need_restock" && needItems.length === 0) {
+    state.invCategory = categories[0];
+  }
+
+  const tabsData = [
+    { key: "need_restock", label: `急需补货 (${needItems.length})` },
+    ...categories.map((catName) => ({
+      key: catName,
+      label: `${catName} (${report.ingredients.filter((i) => i.category === catName).length})`,
+    })),
+  ];
+
+  const tabsEl = $("invCatTabs");
+  tabsEl.innerHTML = tabsData
+    .map(
+      (t) =>
+        `<button type="button" class="cat-pill ${state.invCategory === t.key ? "active" : ""}" data-icat="${escapeHtml(t.key)}">${escapeHtml(t.label)}</button>`
+    )
+    .join("");
+  tabsEl.querySelectorAll("[data-icat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.invCategory = btn.dataset.icat;
+      state.invCategoryTouched = true;
+      renderInventoryTableByCategory();
+    });
+  });
+
+  const rows =
+    state.invCategory === "need_restock"
+      ? needItems
+      : report.ingredients.filter((i) => i.category === state.invCategory);
+
+  const tbody = $("inventoryTableBody");
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:18px;">当前分类下全部库存充足，暂无急需补货项 ✓</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows
+    .map((ing) => {
+      const pct = computeStockPercent(ing);
+      const lvl = ing.status === "critical" ? "critical" : ing.status === "low" || pct < 45 ? "low" : "ok";
+      return `
+        <tr>
+          <td><strong>${escapeHtml(ing.name)}</strong></td>
+          <td>
+            <span class="mini-pill-bar">
+              <span class="mini-pill-track"><span class="mini-pill-fill ${lvl}" style="width:${pct}%"></span></span>
+              <strong style="font-size:12px;">${pct}%</strong>
+            </span>
+          </td>
+          <td>${ing.stock_qty} ${escapeHtml(ing.unit)}</td>
+          <td>${ing.needed_qty} ${escapeHtml(ing.unit)}</td>
+          <td><span class="inv-pill ${ing.status}">${escapeHtml(ing.status_label)}</span></td>
+          <td>
+            <button type="button" class="ghost-btn" style="padding:4px 10px;font-size:12px;" data-open-restock="${ing.code}">
+              + 填补货
+            </button>
+          </td>
+        </tr>`;
+    })
+    .join("");
+
+  tbody.querySelectorAll("[data-open-restock]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = report.ingredients.find((x) => x.code === btn.dataset.openRestock);
+      if (target) openRestockModal(target);
+    });
+  });
+}
+
+function renderInventoryLogs() {
+  const logs = state.inventoryReport?.recent_logs || [];
+  const toggleBtn = $("btnToggleInvLogs");
+  if (logs.length > 5) {
+    toggleBtn.classList.remove("hidden");
+    toggleBtn.textContent = state.showAllInvLogs ? "收起流水 ▴" : `展开全部 (${logs.length}) ▾`;
+  } else {
+    toggleBtn.classList.add("hidden");
+  }
+
+  const visible = state.showAllInvLogs ? logs : logs.slice(0, 5);
+  $("inventoryLogsList").innerHTML = visible.length
+    ? visible
+        .map(
+          (l) => `
+          <div class="log-row">
+            <span><strong>${escapeHtml(l.ingredient_name)}</strong> · ${escapeHtml(l.reason)}</span>
+            <span>
+              <span class="${l.change_qty >= 0 ? "qty-plus" : "qty-minus"}">${l.change_qty >= 0 ? "+" : ""}${l.change_qty}${escapeHtml(l.unit)}</span>
+              <span class="muted-text" style="margin-left:8px;">${escapeHtml(l.created_at)}</span>
+            </span>
+          </div>`
+        )
+        .join("")
+    : `<div class="muted-text">暂无库存变动流水</div>`;
+}
+
 async function loadMerchantInventory() {
   try {
     const report = await apiFetch(`/api/inventory?target_date=${formatDateOffset(0)}&days_ahead=2`);
     state.inventoryReport = report;
     $("restockWindowDesc").textContent =
-      `统计窗口 ${report.window_start} ~ ${report.window_end}（${report.pending_orders_count} 笔待备料单）· 红色药丸急需补货（${report.critical_count} 项），预计采买合计 ¥${report.estimated_purchase_cost}`;
+      `统计窗口 ${report.window_start} ~ ${report.window_end}（${report.pending_orders_count} 笔待备料单）· 红药丸急需补货（${report.critical_count} 项），预计采买合计 ¥${report.estimated_purchase_cost}`;
 
     const hero = $("restockHeroBox");
     hero.classList.toggle("all-ok", report.critical_count === 0 && report.low_count === 0);
@@ -1512,7 +1758,6 @@ async function loadMerchantInventory() {
             : ing.status === "low"
             ? `⚠️ 偏低建议补`
             : `✓ 充足`;
-        const quickQty = ing.recommended_buy_qty > 0 ? ing.recommended_buy_qty : ing.unit === "g" ? 300 : 3;
         return `
           <div class="pill-gauge-card ${level}">
             <div class="pill-gauge-top">
@@ -1533,86 +1778,23 @@ async function loadMerchantInventory() {
                 }
               </span>
               <button type="button" class="${level === "critical" ? "advance-btn" : "ghost-btn"}" style="padding:5px 10px;font-size:11.5px;"
-                data-quick-restock="${ing.code}" data-qty="${quickQty}" data-name="${escapeHtml(ing.name)}" data-unit="${escapeHtml(ing.unit)}">
-                ${level === "critical" ? "+ 一键补满" : "+ 补货"}
+                data-pill-restock="${ing.code}">
+                + 记录补货
               </button>
             </div>
           </div>`;
       })
       .join("");
 
-    pillGrid.querySelectorAll("[data-quick-restock]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const code = btn.dataset.quickRestock;
-        const qty = Number(btn.dataset.qty);
-        const name = btn.dataset.name;
-        const unit = btn.dataset.unit;
-        btn.disabled = true;
-        try {
-          await apiFetch("/api/inventory/restock", {
-            method: "POST",
-            body: JSON.stringify({ ingredient_code: code, add_qty: qty, reason: "药丸预警一键采购入库" }),
-          });
-          showToast(`💊 ${name} 已补货 +${qty}${unit}，水位已回升变绿！`, "success");
-          await syncAllData(true);
-        } catch (err) {
-          showToast(err.message, "error");
-          btn.disabled = false;
-        }
-      });
-    });
-
-    $("inventoryTableBody").innerHTML = report.ingredients
-      .map((ing) => {
-        const pct = computeStockPercent(ing);
-        const lvl = ing.status === "critical" ? "critical" : ing.status === "low" || pct < 45 ? "low" : "ok";
-        return `
-          <tr>
-            <td><strong>${escapeHtml(ing.name)}</strong></td>
-            <td>
-              <span class="mini-pill-bar">
-                <span class="mini-pill-track"><span class="mini-pill-fill ${lvl}" style="width:${pct}%"></span></span>
-                <strong style="font-size:12px;">${pct}%</strong>
-              </span>
-            </td>
-            <td>${ing.stock_qty} ${escapeHtml(ing.unit)}</td>
-            <td>${ing.needed_qty} ${escapeHtml(ing.unit)}</td>
-            <td><span class="inv-pill ${ing.status}">${escapeHtml(ing.status_label)}</span></td>
-            <td>
-              <button type="button" class="ghost-btn" style="padding:4px 9px;font-size:12px;"
-                data-open-restock="${ing.code}" data-name="${escapeHtml(ing.name)}"
-                data-unit="${escapeHtml(ing.unit)}" data-suggest="${ing.recommended_buy_qty || (ing.unit === "g" ? 250 : 3)}">
-                + 调整
-              </button>
-            </td>
-          </tr>`;
-      })
-      .join("");
-
-    $("inventoryTableBody").querySelectorAll("[data-open-restock]").forEach((btn) => {
+    pillGrid.querySelectorAll("[data-pill-restock]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        state.restockTarget = { code: btn.dataset.openRestock, name: btn.dataset.name, unit: btn.dataset.unit };
-        $("restockModalTitle").textContent = `采购入库 · ${btn.dataset.name}`;
-        $("restockModalSub").textContent = `单位：${btn.dataset.unit}（输入正数入库，负数盘亏调整）`;
-        $("inputRestockQty").value = btn.dataset.suggest;
-        $("restockModal").classList.remove("hidden");
+        const target = report.ingredients.find((x) => x.code === btn.dataset.pillRestock);
+        if (target) openRestockModal(target);
       });
     });
 
-    $("inventoryLogsList").innerHTML = report.recent_logs.length
-      ? report.recent_logs
-          .map(
-            (l) => `
-            <div class="log-row">
-              <span><strong>${escapeHtml(l.ingredient_name)}</strong> · ${escapeHtml(l.reason)}</span>
-              <span>
-                <span class="${l.change_qty >= 0 ? "qty-plus" : "qty-minus"}">${l.change_qty >= 0 ? "+" : ""}${l.change_qty}${escapeHtml(l.unit)}</span>
-                <span class="muted-text" style="margin-left:8px;">${escapeHtml(l.created_at)}</span>
-              </span>
-            </div>`
-          )
-          .join("")
-      : `<div class="muted-text">暂无库存变动流水</div>`;
+    renderInventoryTableByCategory();
+    renderInventoryLogs();
   } catch (err) {
     showToast(`加载库存失败：${err.message}`, "error");
   }
@@ -1980,13 +2162,31 @@ async function bootstrap() {
     updateCakePlaqueAndHeader();
   });
 
-  // 16 款夹心分类筛选
+  // 16 款夹心 3 分类切换
   $("fillingCatTabs").querySelectorAll("[data-fcat]").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.fillingCategory = btn.dataset.fcat;
       $("fillingCatTabs").querySelectorAll("[data-fcat]").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       renderCatalogOptions();
+    });
+  });
+
+  // 奶油与装饰 3 分类切换
+  $("creamCatTabs").querySelectorAll("[data-ccat]").forEach((btn) => {
+    btn.addEventListener("click", () => switchCreamSubTab(btn.dataset.ccat));
+  });
+
+  // 交付方式主切换（到店自提 vs 同城专送）
+  document.querySelectorAll("#deliveryModeTabs [data-dmode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.dmode === "pickup") {
+        state.form.delivery_type = "pickup";
+      } else if (!isDeliveryOrder(state.form.delivery_type)) {
+        state.form.delivery_type = "delivery_3km";
+      }
+      renderCatalogOptions();
+      refreshQuoteAndGuard();
     });
   });
 
@@ -2131,22 +2331,35 @@ async function bootstrap() {
   $("inputCustomerName").addEventListener("input", updateSidebarNavBadges);
   $("customerOrderForm").addEventListener("submit", handleCustomerSubmit);
 
-  // 下单成功弹窗：复制凭证 / 查进度 / 关闭
+  // 下单成功弹窗：复制凭证（附专属免密查单链接）/ 仅复制直链 / 查进度 / 关闭
   $("btnModalCopyReceipt").addEventListener("click", async () => {
     const o = state.lastCreatedOrder;
     if (!o) return;
+    const directUrl = buildDirectTrackUrl(o.id);
     const text =
       `【焙单助手 · 定制单凭证】\n` +
       `订单号：${o.id}\n` +
       `定制：${o.size_inch}寸 ${o.flavor_name}（${o.cream_flavor_name} / ${o.frosting_color_name} / ${o.sweetness_name}）\n` +
       `交付：${o.delivery_date} ${o.delivery_slot}（${o.delivery_type_name}${o.delivery_address ? `：${o.delivery_address}` : ""}）\n` +
       `写字：${o.card_text || "无"} | 忌口：${o.allergies || "无"}\n` +
-      `总价：¥${o.total_price}（定金 ¥${o.deposit_paid}）`;
+      `总价：¥${o.total_price}（定金 ¥${o.deposit_paid}${o.delivery_type === "delivery_far" ? " · 闪送运费另结" : ""}）\n` +
+      `专属免密查单链接：${directUrl}`;
     try {
       await navigator.clipboard.writeText(text);
-      showToast("📋 订单凭证已复制，可直接发给老板微信核对定金！", "success");
+      showToast("📋 订单凭证与免密查单链接已复制！", "success");
     } catch {
       showToast("复制失败，请截屏保存单号", "warn");
+    }
+  });
+  $("btnModalCopyTrackLink").addEventListener("click", async () => {
+    const o = state.lastCreatedOrder;
+    if (!o) return;
+    const directUrl = buildDirectTrackUrl(o.id);
+    try {
+      await navigator.clipboard.writeText(directUrl);
+      showToast("🔗 专属查单直链已复制，存微信里下次点开免输尾号！", "success");
+    } catch {
+      showToast("复制失败，请手动复制", "warn");
     }
   });
   $("btnModalClose").addEventListener("click", () => $("orderSuccessModal").classList.add("hidden"));
@@ -2209,6 +2422,11 @@ async function bootstrap() {
     loadMerchantInventory();
   });
 
+  $("btnToggleInvLogs").addEventListener("click", () => {
+    state.showAllInvLogs = !state.showAllInvLogs;
+    renderInventoryLogs();
+  });
+
   $("btnCopyPurchaseList").addEventListener("click", async () => {
     const list = state.inventoryReport?.purchase_list || [];
     if (!list.length) {
@@ -2227,25 +2445,47 @@ async function bootstrap() {
     }
   });
 
+  document.querySelectorAll("#restockModeTabs [data-rmode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.restockMode = btn.dataset.rmode;
+      document.querySelectorAll("#restockModeTabs [data-rmode]").forEach((b) =>
+        b.classList.toggle("active", b.dataset.rmode === state.restockMode)
+      );
+      const unit = state.restockTarget?.unit || "";
+      $("restockQtyLabel").textContent =
+        state.restockMode === "sub"
+          ? `本次盘点扣减数量（单位：${unit}）`
+          : `本次实际采买数量（单位：${unit}）`;
+      $("inputRestockReason").value = state.restockMode === "sub" ? "冰箱盘点损耗扣减" : "采购补货入库";
+      updateRestockLivePreview();
+    });
+  });
+
+  $("inputRestockQty").addEventListener("input", updateRestockLivePreview);
   $("btnCancelRestock").addEventListener("click", () => $("restockModal").classList.add("hidden"));
   $("btnConfirmRestock").addEventListener("click", async () => {
     if (!state.restockTarget) return;
-    const qty = Number($("inputRestockQty").value);
-    if (!qty || Number.isNaN(qty)) {
-      showToast("请输入有效的非零数量", "warn");
+    const rawQty = Number($("inputRestockQty").value);
+    if (!rawQty || Number.isNaN(rawQty) || rawQty <= 0) {
+      showToast("请输入大于 0 的实际采买或扣减数量", "warn");
+      $("inputRestockQty").focus();
       return;
     }
+    const signedQty = state.restockMode === "sub" ? -rawQty : rawQty;
     try {
       await apiFetch("/api/inventory/restock", {
         method: "POST",
         body: JSON.stringify({
           ingredient_code: state.restockTarget.code,
-          add_qty: qty,
-          reason: $("inputRestockReason").value.trim() || "采购补货入库",
+          add_qty: signedQty,
+          reason: $("inputRestockReason").value.trim() || (signedQty > 0 ? "采购补货入库" : "盘点损耗扣减"),
         }),
       });
       $("restockModal").classList.add("hidden");
-      showToast(`已更新「${state.restockTarget.name}」库存`, "success");
+      showToast(
+        `已记录「${state.restockTarget.name}」${signedQty > 0 ? `+${rawQty}` : `-${rawQty}`}${state.restockTarget.unit}`,
+        "success"
+      );
       await syncAllData(true);
     } catch (err) {
       showToast(err.message, "error");
@@ -2321,6 +2561,18 @@ async function bootstrap() {
     syncCakePreviewSvg();
     await syncAllData(true);
     renderMyLocalOrdersBar();
+
+    // 专属免密查单链接直达（例如 ?mode=customer&track=BK-20261219-01）
+    const urlTrack = new URLSearchParams(window.location.search).get("track")?.trim();
+    if (urlTrack) {
+      saveMyLocalOrderId(urlTrack.toUpperCase());
+      renderMyLocalOrdersBar();
+      switchRole("customer");
+      switchCustTab("track");
+      switchTrackMode("order_id");
+      $("inputTrackOrderId").value = urlTrack.toUpperCase();
+      await trackCustomerOrder({ order_id: urlTrack.toUpperCase() });
+    }
   } catch (err) {
     showToast(`初始化失败：${err.message}`, "error");
   }

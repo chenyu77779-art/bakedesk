@@ -312,12 +312,12 @@ FILLING_RULES: dict[str, dict] = {
     },
 }
 
-# 6 款「纠结党闭眼入 · 大众零踩雷热门特调」（一键抄作业，抄完仍可自由调整任意一层！）
+# 6 款「主理人搭配 · 回头客常订组合」（点选后仍可自由调整任意一层）
 PRESET_COMBOS: list[dict] = [
     {
         "code": "preset_matcha_crisp",
         "name": "小山园抹茶脆珠",
-        "badge": "小红书 TOP1",
+        "badge": "人气第一",
         "desc": "常规双层 · 茉莉茶胚 · 抹茶流心 + 奥利奥脆珠",
         "cake_height": "standard",
         "sponge_code": "jasmine_tea",
@@ -329,7 +329,7 @@ PRESET_COMBOS: list[dict] = [
     {
         "code": "preset_taro_mochi_tall",
         "name": "加高三层芋泥麻薯大满贯",
-        "badge": "韩式加高 · 复购王",
+        "badge": "加高 · 复购款",
         "desc": "韩式加高3层 · 原味胚 · 芋泥 + 白玉麻薯 + 咸蛋黄肉松",
         "cake_height": "tall",
         "sponge_code": "original",
@@ -341,7 +341,7 @@ PRESET_COMBOS: list[dict] = [
     {
         "code": "preset_peach_grape",
         "name": "白桃乌龙晴王青提",
-        "badge": "减糖仙女风",
+        "badge": "清爽低甜",
         "desc": "常规双层 · 茉莉茶胚 · 白桃乌龙 + 晴王青提",
         "cake_height": "standard",
         "sponge_code": "jasmine_tea",
@@ -353,7 +353,7 @@ PRESET_COMBOS: list[dict] = [
     {
         "code": "preset_pistachio_berry_tall",
         "name": "加高开心果莓果三重奏",
-        "badge": "加高顶流 · 含坚果",
+        "badge": "加高 · 含坚果",
         "desc": "韩式加高3层 · 斑斓胚 · 开心果酱 + 红颜草莓 + 烤布蕾",
         "cake_height": "tall",
         "sponge_code": "pandan",
@@ -365,7 +365,7 @@ PRESET_COMBOS: list[dict] = [
     {
         "code": "preset_caramel_hazelnut",
         "name": "海盐焦糖榛子薄脆",
-        "badge": "法式老钱风 · 含坚果",
+        "badge": "微苦 · 含坚果",
         "desc": "常规双层 · 法芙娜可可胚 · 海盐焦糖奶冻 + 榛子薄脆",
         "cake_height": "standard",
         "sponge_code": "cocoa",
@@ -377,7 +377,7 @@ PRESET_COMBOS: list[dict] = [
     {
         "code": "preset_pandan_mango_tall",
         "name": "加高斑斓杨枝甘露",
-        "badge": "加高果香爆款",
+        "badge": "加高 · 果香款",
         "desc": "韩式加高3层 · 斑斓胚 · 鲜芒果 + 葡萄脆啵啵 + 烤布蕾",
         "cake_height": "tall",
         "sponge_code": "pandan",
@@ -429,8 +429,43 @@ ADDON_RULES: dict[str, dict] = {
 }
 
 DELIVERY_RULES: dict[str, dict] = {
-    "pickup": {"name": "工作室自提", "fee": 0.0},
-    "campus_delivery": {"name": "校门口冷链配送", "fee": 8.0},
+    "pickup": {
+        "name": "到店自提",
+        "short_name": "到店自提",
+        "fee": 0.0,
+        "requires_address": False,
+        "badge": "推荐 · 免费",
+        "desc": "工作室自提 · 下单后发精准定位，建议平放平稳拿取",
+    },
+    "delivery_3km": {
+        "name": "同城专送（3公里内）",
+        "short_name": "3公里内免配送费",
+        "fee": 0.0,
+        "requires_address": True,
+        "badge": "免配送费",
+        "desc": "周边 3 公里内一对一保冰专送免运费",
+    },
+    "delivery_6km": {
+        "name": "同城专送（3–6公里）",
+        "short_name": "3–6公里专送",
+        "fee": 12.0,
+        "requires_address": True,
+        "badge": "+¥12",
+        "desc": "3–6 公里同城专送补贴价，一对一保冰防晃",
+    },
+    "delivery_far": {
+        "name": "同城闪送（超6公里）",
+        "short_name": "超6公里闪送实付",
+        "fee": 0.0,
+        "requires_address": True,
+        "badge": "运费实结",
+        "desc": "超出 6 公里按同城闪送实时跑腿费多退少补（暂不计入本单蛋糕价）",
+    },
+}
+
+# 兼容旧版 campus_delivery 编码，保证历史单据平稳读取
+DELIVERY_LEGACY_ALIAS: dict[str, str] = {
+    "campus_delivery": "delivery_3km",
 }
 
 DELIVERY_SLOTS: list[str] = [
@@ -441,38 +476,47 @@ DELIVERY_SLOTS: list[str] = [
 
 DEPOSIT_RATE = 0.30
 
-# 原料主目录定义（覆盖全部 4 款现烤风味胚 + 16 款自由夹心 + 包装配件）
-INGREDIENT_CATALOG: list[dict] = [
-    {"code": "cream", "name": "动物淡奶油（蓝风车/铁塔）", "unit": "g", "safety_threshold": 500, "unit_cost": 0.052},
-    {"code": "strawberry", "name": "新鲜红颜草莓", "unit": "g", "safety_threshold": 300, "unit_cost": 0.065},
-    {"code": "mango", "name": "大台农鲜芒果", "unit": "g", "safety_threshold": 250, "unit_cost": 0.038},
-    {"code": "green_grape", "name": "晴王无籽青提", "unit": "g", "safety_threshold": 220, "unit_cost": 0.055},
-    {"code": "white_peach", "name": "白桃乌龙蜜桃果肉", "unit": "g", "safety_threshold": 200, "unit_cost": 0.042},
-    {"code": "blueberry", "name": "新鲜蓝莓与手作果酱", "unit": "g", "safety_threshold": 200, "unit_cost": 0.095},
-    {"code": "durian", "name": "手剥金枕榴莲果肉", "unit": "g", "safety_threshold": 200, "unit_cost": 0.14},
-    {"code": "taro_paste", "name": "低糖手捣荔浦芋泥", "unit": "g", "safety_threshold": 250, "unit_cost": 0.035},
-    {"code": "brulee_mix", "name": "香草籽法式烤布蕾液", "unit": "g", "safety_threshold": 220, "unit_cost": 0.042},
-    {"code": "matcha_powder", "name": "小山园若竹抹茶粉", "unit": "g", "safety_threshold": 30, "unit_cost": 0.62},
-    {"code": "pistachio_paste", "name": "意式烘烤开心果酱", "unit": "g", "safety_threshold": 150, "unit_cost": 0.18},
-    {"code": "caramel_sauce", "name": "海盐太妃焦糖奶冻液", "unit": "g", "safety_threshold": 180, "unit_cost": 0.048},
-    {"code": "mochi", "name": "手作拉丝白玉麻薯", "unit": "g", "safety_threshold": 180, "unit_cost": 0.032},
-    {"code": "pork_floss", "name": "咸蛋黄海苔酥肉松", "unit": "g", "safety_threshold": 130, "unit_cost": 0.072},
-    {"code": "choco_pearls", "name": "法芙娜薄脆巧克力珠", "unit": "g", "safety_threshold": 140, "unit_cost": 0.11},
-    {"code": "oreo_crumb", "name": "奥利奥饼干碎", "unit": "g", "safety_threshold": 150, "unit_cost": 0.042},
-    {"code": "hazelnut_crunch", "name": "法芙娜榛子巧克力薄脆", "unit": "g", "safety_threshold": 150, "unit_cost": 0.16},
-    {"code": "grape_boba", "name": "紫葡萄寒天脆啵啵", "unit": "g", "safety_threshold": 160, "unit_cost": 0.032},
-    {"code": "sponge_original", "name": "日式原味现烤戚风胚", "unit": "个", "safety_threshold": 3, "unit_cost": 12.0},
-    {"code": "sponge_jasmine_tea", "name": "茉莉伯爵茶香现烤胚", "unit": "个", "safety_threshold": 2, "unit_cost": 15.0},
-    {"code": "sponge_pandan", "name": "鲜榨斑斓现烤戚风胚", "unit": "个", "safety_threshold": 2, "unit_cost": 15.0},
-    {"code": "sponge_cocoa", "name": "法芙娜可可现烤戚风胚", "unit": "个", "safety_threshold": 2, "unit_cost": 16.0},
-    {"code": "box_4", "name": "4寸高透手提蛋糕盒", "unit": "套", "safety_threshold": 3, "unit_cost": 4.8},
-    {"code": "box_6", "name": "6寸高透手提蛋糕盒", "unit": "套", "safety_threshold": 4, "unit_cost": 6.8},
-    {"code": "box_8", "name": "8寸高透手提蛋糕盒", "unit": "套", "safety_threshold": 2, "unit_cost": 9.5},
-    {"code": "candle_set", "name": "ins金色数字蜡烛", "unit": "套", "safety_threshold": 4, "unit_cost": 2.0},
-    {"code": "crown_topper", "name": "复古珍珠小皇冠", "unit": "个", "safety_threshold": 3, "unit_cost": 4.5},
-    {"code": "ribbon_set", "name": "丝绒蝴蝶结飘带组", "unit": "套", "safety_threshold": 4, "unit_cost": 2.5},
-    {"code": "macaron", "name": "法式马卡龙（装饰用）", "unit": "颗", "safety_threshold": 6, "unit_cost": 2.8},
+INGREDIENT_CATEGORIES: list[str] = [
+    "乳品与鲜果",
+    "流心与脆脆",
+    "现烤蛋糕胚",
+    "盒与配件",
 ]
+
+# 原料主目录定义（覆盖全部 4 款现烤风味胚 + 16 款自由夹心 + 包装配件，按 4 类清晰收纳）
+INGREDIENT_CATALOG: list[dict] = [
+    {"code": "cream", "name": "动物淡奶油（蓝风车/铁塔）", "category": "乳品与鲜果", "unit": "g", "safety_threshold": 500, "unit_cost": 0.052},
+    {"code": "strawberry", "name": "新鲜红颜草莓", "category": "乳品与鲜果", "unit": "g", "safety_threshold": 300, "unit_cost": 0.065},
+    {"code": "mango", "name": "大台农鲜芒果", "category": "乳品与鲜果", "unit": "g", "safety_threshold": 250, "unit_cost": 0.038},
+    {"code": "green_grape", "name": "晴王无籽青提", "category": "乳品与鲜果", "unit": "g", "safety_threshold": 220, "unit_cost": 0.055},
+    {"code": "white_peach", "name": "白桃乌龙蜜桃果肉", "category": "乳品与鲜果", "unit": "g", "safety_threshold": 200, "unit_cost": 0.042},
+    {"code": "blueberry", "name": "新鲜蓝莓与手作果酱", "category": "乳品与鲜果", "unit": "g", "safety_threshold": 200, "unit_cost": 0.095},
+    {"code": "durian", "name": "手剥金枕榴莲果肉", "category": "乳品与鲜果", "unit": "g", "safety_threshold": 200, "unit_cost": 0.14},
+    {"code": "taro_paste", "name": "低糖手捣荔浦芋泥", "category": "流心与脆脆", "unit": "g", "safety_threshold": 250, "unit_cost": 0.035},
+    {"code": "brulee_mix", "name": "香草籽法式烤布蕾液", "category": "流心与脆脆", "unit": "g", "safety_threshold": 220, "unit_cost": 0.042},
+    {"code": "matcha_powder", "name": "小山园若竹抹茶粉", "category": "流心与脆脆", "unit": "g", "safety_threshold": 30, "unit_cost": 0.62},
+    {"code": "pistachio_paste", "name": "意式烘烤开心果酱", "category": "流心与脆脆", "unit": "g", "safety_threshold": 150, "unit_cost": 0.18},
+    {"code": "caramel_sauce", "name": "海盐太妃焦糖奶冻液", "category": "流心与脆脆", "unit": "g", "safety_threshold": 180, "unit_cost": 0.048},
+    {"code": "mochi", "name": "手作拉丝白玉麻薯", "category": "流心与脆脆", "unit": "g", "safety_threshold": 180, "unit_cost": 0.032},
+    {"code": "pork_floss", "name": "咸蛋黄海苔酥肉松", "category": "流心与脆脆", "unit": "g", "safety_threshold": 130, "unit_cost": 0.072},
+    {"code": "choco_pearls", "name": "法芙娜薄脆巧克力珠", "category": "流心与脆脆", "unit": "g", "safety_threshold": 140, "unit_cost": 0.11},
+    {"code": "oreo_crumb", "name": "奥利奥饼干碎", "category": "流心与脆脆", "unit": "g", "safety_threshold": 150, "unit_cost": 0.042},
+    {"code": "hazelnut_crunch", "name": "法芙娜榛子巧克力薄脆", "category": "流心与脆脆", "unit": "g", "safety_threshold": 150, "unit_cost": 0.16},
+    {"code": "grape_boba", "name": "紫葡萄寒天脆啵啵", "category": "流心与脆脆", "unit": "g", "safety_threshold": 160, "unit_cost": 0.032},
+    {"code": "sponge_original", "name": "日式原味现烤戚风胚", "category": "现烤蛋糕胚", "unit": "个", "safety_threshold": 3, "unit_cost": 12.0},
+    {"code": "sponge_jasmine_tea", "name": "茉莉伯爵茶香现烤胚", "category": "现烤蛋糕胚", "unit": "个", "safety_threshold": 2, "unit_cost": 15.0},
+    {"code": "sponge_pandan", "name": "鲜榨斑斓现烤戚风胚", "category": "现烤蛋糕胚", "unit": "个", "safety_threshold": 2, "unit_cost": 15.0},
+    {"code": "sponge_cocoa", "name": "法芙娜可可现烤戚风胚", "category": "现烤蛋糕胚", "unit": "个", "safety_threshold": 2, "unit_cost": 16.0},
+    {"code": "box_4", "name": "4寸高透手提蛋糕盒", "category": "盒与配件", "unit": "套", "safety_threshold": 3, "unit_cost": 4.8},
+    {"code": "box_6", "name": "6寸高透手提蛋糕盒", "category": "盒与配件", "unit": "套", "safety_threshold": 4, "unit_cost": 6.8},
+    {"code": "box_8", "name": "8寸高透手提蛋糕盒", "category": "盒与配件", "unit": "套", "safety_threshold": 2, "unit_cost": 9.5},
+    {"code": "candle_set", "name": "ins金色数字蜡烛", "category": "盒与配件", "unit": "套", "safety_threshold": 4, "unit_cost": 2.0},
+    {"code": "crown_topper", "name": "复古珍珠小皇冠", "category": "盒与配件", "unit": "个", "safety_threshold": 3, "unit_cost": 4.5},
+    {"code": "ribbon_set", "name": "丝绒蝴蝶结飘带组", "category": "盒与配件", "unit": "套", "safety_threshold": 4, "unit_cost": 2.5},
+    {"code": "macaron", "name": "法式马卡龙（装饰用）", "category": "盒与配件", "unit": "颗", "safety_threshold": 6, "unit_cost": 2.8},
+]
+
+INGREDIENT_CATEGORY_MAP: dict[str, str] = {item["code"]: item["category"] for item in INGREDIENT_CATALOG}
 
 ORDER_STATUS_FLOW: list[dict] = [
     {"code": "accepted", "label": "已接单", "desc": "店主已确认档期、胚体双层夹心与忌口备注，等待备料"},

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>焙单助手 BakeDesk · 校园私房定制蛋糕点单与排单台账</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎂</text></svg>" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261217v5" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261219v6" />
 </head>
 <body>
   <!-- 顶部导航栏：品牌 + 双视角一键切换 + 实时同步 -->
@@ -236,8 +236,8 @@
               <!-- 左侧固定分类专栏（彻底告别上下狂滑！） -->
               <nav class="diy-sidebar-nav" id="diySidebarNav" aria-label="定制分类导航">
                 <button type="button" class="side-nav-btn active" data-diy-sec="presets">
-                  <span class="side-ico">✨</span>
-                  <span class="side-txt">热门特调</span>
+                  <span class="side-ico">✦</span>
+                  <span class="side-txt">主理人搭</span>
                   <span class="side-meta" id="navMetaPresets">6款</span>
                 </button>
                 <button type="button" class="side-nav-btn" data-diy-sec="base">
@@ -257,8 +257,8 @@
                 </button>
                 <button type="button" class="side-nav-btn" data-diy-sec="notes">
                   <span class="side-ico">✍️</span>
-                  <span class="side-txt">写字参考图</span>
-                  <span class="side-meta" id="navMetaNotes">可选</span>
+                  <span class="side-txt">备注定制</span>
+                  <span class="side-meta" id="navMetaNotes">写字/传图</span>
                 </button>
                 <button type="button" class="side-nav-btn" data-diy-sec="checkout">
                   <span class="side-ico">📅</span>
@@ -269,17 +269,17 @@
 
               <!-- 右侧聚焦选区（每次只呈现当前所选分类，整洁利落） -->
               <div class="diy-section-panels">
-                <!-- 分区 1：热门特调一键抄作业 -->
+                <!-- 分区 1：主理人搭配（风格 A：极简克制商家口吻） -->
                 <div class="diy-sec-panel active" data-sec-panel="presets">
                   <div class="form-card compact-card">
                     <div class="form-card-head">
-                      <h3>✨ 纠结党闭眼抄作业</h3>
-                      <span class="hint-pill">点一下自动搭好 · 含韩式加高款</span>
+                      <h3>主理人搭配</h3>
+                      <span class="hint-pill">可自由微调</span>
                     </div>
-                    <p class="muted-text" style="margin-bottom:10px;">拿不定主意？选一款小红书热门零踩雷特调，套用后仍可在左侧自由改胚体、层高或任意一层夹心！</p>
+                    <p class="muted-text" style="margin-bottom:12px;">店里回头客最多的 6 款，选完仍可微调。</p>
                     <div id="presetGrid" class="preset-grid"></div>
                     <div class="sec-next-row">
-                      <button type="button" class="secondary-cta" data-goto-sec="base">自己从头定制：选尺寸与层高 →</button>
+                      <button type="button" class="secondary-cta" data-goto-sec="base">自己从头搭配：选尺寸与胚体 →</button>
                     </div>
                   </div>
                 </div>
@@ -319,51 +319,65 @@
                     <div class="filling-slots-bar" id="fillingSlotsBar"></div>
 
                     <div class="filling-cat-tabs" id="fillingCatTabs" style="margin-bottom:10px;">
-                      <button type="button" class="cat-pill active" data-fcat="all">全部(16)</button>
-                      <button type="button" class="cat-pill" data-fcat="鲜果">🍓 鲜果</button>
-                      <button type="button" class="cat-pill" data-fcat="绵密流心">🍮 流心奶冻</button>
-                      <button type="button" class="cat-pill" data-fcat="脆爽麻薯">✨ 脆爽麻薯</button>
+                      <button type="button" class="cat-pill active" data-fcat="鲜果">鲜果 (6)</button>
+                      <button type="button" class="cat-pill" data-fcat="绵密流心">流心奶冻 (5)</button>
+                      <button type="button" class="cat-pill" data-fcat="脆爽麻薯">脆爽麻薯 (5)</button>
                     </div>
                     <div id="fillingGrid" class="option-grid cols-2 filling-grid"></div>
 
                     <div class="sec-next-row">
-                      <button type="button" class="primary-cta" data-goto-sec="cream">下一步：挑奶油口味与配饰 →</button>
+                      <button type="button" class="primary-cta" data-goto-sec="cream">下一步：奶油与装饰 →</button>
                     </div>
                   </div>
                 </div>
 
-                <!-- 分区 4：奶油口味、甜度、ins外衣调色、网红配饰 -->
+                <!-- 分区 4：奶油装饰（3分类Tab，告别长滑动） -->
                 <div class="diy-sec-panel" data-sec-panel="cream">
                   <div class="form-card compact-card">
                     <div class="form-card-head">
-                      <h3>🎨 奶油风味、甜度与颜值装饰</h3>
+                      <h3>奶油与装饰</h3>
                       <span class="hint-pill">100% 动物淡奶油</span>
                     </div>
 
-                    <label class="field-label">1. 奶油基底口味</label>
-                    <div id="creamFlavorGrid" class="option-grid cols-2"></div>
+                    <div class="filling-cat-tabs" id="creamCatTabs" style="margin-bottom:12px;">
+                      <button type="button" class="cat-pill active" data-ccat="flavor">口味与甜度</button>
+                      <button type="button" class="cat-pill" data-ccat="color">抹面调色</button>
+                      <button type="button" class="cat-pill" data-ccat="addon">装饰配件 <span id="creamAddonTabCount"></span></button>
+                    </div>
 
-                    <label class="field-label mt-14">2. 甜度定制（免费）</label>
-                    <div id="sweetnessPills" class="pill-group"></div>
+                    <!-- 子页 A：奶油基底口味 + 甜度 -->
+                    <div class="cream-sub-panel active" data-cream-panel="flavor">
+                      <label class="field-label">奶油基底口味</label>
+                      <div id="creamFlavorGrid" class="option-grid cols-2"></div>
 
-                    <label class="field-label mt-14">3. 韩系 ins 奶油抹面色系（免费换色）</label>
-                    <div id="frostingColorRow" class="color-swatch-row"></div>
+                      <label class="field-label mt-14">甜度定制（免费）</label>
+                      <div id="sweetnessPills" class="pill-group"></div>
+                    </div>
 
-                    <label class="field-label mt-14">4. DIY 颜值配件（可多选，实时飘落装点）</label>
-                    <div id="addonGrid" class="option-grid cols-2"></div>
+                    <!-- 子页 B：抹面外衣调色 -->
+                    <div class="cream-sub-panel" data-cream-panel="color">
+                      <label class="field-label">抹面色系（免费调色）</label>
+                      <div id="frostingColorRow" class="color-swatch-row"></div>
+                    </div>
+
+                    <!-- 子页 C：装饰配件 -->
+                    <div class="cream-sub-panel" data-cream-panel="addon">
+                      <label class="field-label">颜值装饰配件（可多选）</label>
+                      <div id="addonGrid" class="option-grid cols-2"></div>
+                    </div>
 
                     <div class="sec-next-row">
-                      <button type="button" class="primary-cta" data-goto-sec="notes">下一步：贺卡写字与忌口 →</button>
+                      <button type="button" class="primary-cta" data-goto-sec="notes">下一步：备注 / 参考图定制 →</button>
                     </div>
                   </div>
                 </div>
 
-                <!-- 分区 5：贺卡写字（含不土味灵感库）、忌口与顾客参考样式图（网图）上传 -->
+                <!-- 分区 5：备注 / 参考图定制 -->
                 <div class="diy-sec-panel" data-sec-panel="notes">
                   <div class="form-card compact-card">
                     <div class="form-card-head">
-                      <h3>✍️ 写字、忌口与参考样式图</h3>
-                      <span class="hint-pill">可传心仪网图给店主照着做</span>
+                      <h3>备注 / 参考图定制</h3>
+                      <span class="hint-pill">写字 · 忌口 · 网图参考</span>
                     </div>
 
                     <div class="sub-field-group" style="margin-top:0;">
@@ -439,16 +453,33 @@
 
                     <div class="sub-field-group">
                       <label class="field-label">交付方式</label>
-                      <div id="deliveryTypePills" class="pill-group"></div>
+                      <div id="deliveryModeTabs" class="delivery-mode-grid">
+                        <button type="button" class="delivery-mode-btn selected" data-dmode="pickup">
+                          <strong>到店自提</strong>
+                          <span>推荐 · 免费</span>
+                        </button>
+                        <button type="button" class="delivery-mode-btn" data-dmode="delivery">
+                          <strong>同城专送</strong>
+                          <span>3公里内免配送费</span>
+                        </button>
+                      </div>
+                      <div id="pickupHintBox" class="delivery-tip-box">
+                        工作室自提 · 下单后发精准定位，定制蛋糕结构较娇嫩，建议平放平稳拿取。
+                      </div>
                     </div>
 
                     <div id="addressFieldWrap" class="sub-field-group hidden">
-                      <label class="field-label" for="inputAddress">校门口配送地址 <span class="req">*</span></label>
-                      <input id="inputAddress" type="text" class="text-input" placeholder="如：西门保安亭 / 北门食堂门口" maxlength="80" />
+                      <label class="field-label">配送范围（一对一保冰专送）</label>
+                      <div id="deliveryTierPills" class="delivery-tier-grid"></div>
+                      <div id="deliveryTierHint" class="delivery-tip-box" style="margin-top:8px;">
+                        周边 3 公里内免配送费；建议将送达时间选在开吃前 1–2 小时。
+                      </div>
+                      <label class="field-label mt-14" for="inputAddress">详细收货地址 <span class="req">*</span></label>
+                      <input id="inputAddress" type="text" class="text-input" placeholder="如：曲师大西门 / 某某小区几栋几单元" maxlength="80" />
                       <div class="quick-chips">
-                        <button type="button" class="chip-btn" data-fill-address="西门保安亭">西门保安亭</button>
-                        <button type="button" class="chip-btn" data-fill-address="北门食堂门口">北门食堂门口</button>
-                        <button type="button" class="chip-btn" data-fill-address="南门快递驿站">南门快递驿站</button>
+                        <button type="button" class="chip-btn" data-fill-address="曲师大西门保安亭">西门保安亭</button>
+                        <button type="button" class="chip-btn" data-fill-address="曲师大北门入口">北门入口</button>
+                        <button type="button" class="chip-btn" data-fill-address="曲师大南门快递驿站">南门驿站</button>
                       </div>
                     </div>
 
@@ -477,7 +508,7 @@
               <span class="hint-pill">🔒 仅限本人凭证查看</span>
             </div>
             <div class="privacy-notice">
-              🔒 隐私保护：本页面仅自动记住<strong>当前设备</strong>提交的定制单；查询跨设备或私信录单，需输入<strong>完整专属订单号</strong>或<strong>本人称呼 + 4位手机尾号</strong>双重核验，绝不公开他人订单。
+              🔒 隐私保护：本机下过的单<strong>自动免核验展示</strong>；点开下单后保存的<strong>专属免密查单链接</strong>也可直达本人进度；换设备查私信录单才需凭订单号或称呼+4位尾号核验。
             </div>
 
             <!-- 本机已下单快捷记录（仅存在当前浏览器 localStorage，绝不含他人订单） -->
@@ -594,22 +625,23 @@
           <div class="restock-hero-head">
             <div>
               <h3>💊 原料剩余水位胶囊 & 智能补货预警</h3>
-              <p id="restockWindowDesc" class="muted-text">用百分比直观查看冰箱原料还剩多少，变红即刻提示补货，点一下一键补满！</p>
+              <p id="restockWindowDesc" class="muted-text">用百分比直观查看冰箱原料余量，变红即刻提醒补货，点击按实际采买量入库。</p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" id="btnToggleAllPills" class="ghost-btn">展开全部原料</button>
               <button type="button" id="btnCopyPurchaseList" class="secondary-cta">📋 复制采购清单</button>
             </div>
           </div>
-          <!-- 药丸水位图网格（红/橙/绿百分比直观展示 + 一键补货） -->
+          <!-- 药丸水位图网格（红/橙/绿百分比直观展示 + 触发自定义采买量入库） -->
           <div id="pillGaugeGrid" class="pill-gauge-grid"></div>
         </div>
 
         <div class="inventory-section-card">
           <div class="form-card-head">
             <h3>🧊 冰箱与耗材明细台账</h3>
-            <span class="hint-pill">订单推进到「备料中」自动扣料，绝不重复扣减</span>
+            <span class="hint-pill">按原料分类收纳 · 进入「备料中」自动扣料</span>
           </div>
+          <div id="invCatTabs" class="filling-cat-tabs" style="margin-bottom:12px;"></div>
           <div class="table-scroll">
             <table class="inv-table">
               <thead>
@@ -617,9 +649,9 @@
                   <th>原料名称</th>
                   <th>剩余水位</th>
                   <th>当前库存</th>
-                  <th>待做总需求</th>
-                  <th>状态预警</th>
-                  <th>快捷入库</th>
+                  <th>待做需求</th>
+                  <th>状态</th>
+                  <th>入库/调整</th>
                 </tr>
               </thead>
               <tbody id="inventoryTableBody"></tbody>
@@ -630,7 +662,7 @@
         <div class="inventory-section-card">
           <div class="form-card-head">
             <h3>🧾 最近库存变动流水</h3>
-            <span class="hint-pill">入库与订单领料全程留痕</span>
+            <button type="button" id="btnToggleInvLogs" class="ghost-btn hidden" style="padding:4px 10px;font-size:12px;">展开更多</button>
           </div>
           <div id="inventoryLogsList" class="logs-list"></div>
         </div>
@@ -662,29 +694,36 @@
       </div>
       <div id="modalOrderSummary" class="modal-summary"></div>
       <div class="modal-actions">
-        <button type="button" id="btnModalCopyReceipt" class="secondary-cta full">📋 一键复制专属订单凭证（发微信存底）</button>
+        <button type="button" id="btnModalCopyReceipt" class="secondary-cta full">📋 复制凭证与免密查单链接</button>
+        <button type="button" id="btnModalCopyTrackLink" class="ghost-btn full">🔗 仅复制专属查单直链（下次免输尾号）</button>
         <button type="button" id="btnModalTrackNow" class="primary-cta full">📦 立即查看制作进度</button>
         <button type="button" id="btnModalClose" class="ghost-btn full">继续浏览</button>
       </div>
     </div>
   </div>
 
-  <!-- 自定义补货入库弹窗 -->
+  <!-- 自定义实际采买量入库弹窗（买了多少填多少，实时预览入库后水位） -->
   <div id="restockModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card left-align">
-      <h3 id="restockModalTitle">原料采购入库</h3>
+      <h3 id="restockModalTitle">记录本次采购入库</h3>
       <p id="restockModalSub" class="muted-text"></p>
-      <div class="sub-field-group">
-        <label class="field-label" for="inputRestockQty">本次入库数量</label>
-        <input id="inputRestockQty" type="number" step="any" class="text-input" />
+      <div class="restock-mode-tabs" id="restockModeTabs">
+        <button type="button" class="restock-mode-btn active" data-rmode="add">＋ 采购入库</button>
+        <button type="button" class="restock-mode-btn" data-rmode="sub">－ 盘点损耗/扣减</button>
       </div>
+      <div class="sub-field-group">
+        <label class="field-label" for="inputRestockQty" id="restockQtyLabel">本次实际采买数量</label>
+        <input id="inputRestockQty" type="number" min="0" step="any" inputmode="decimal" class="text-input" placeholder="买了多少填多少" />
+        <div id="restockQuickChips" class="quick-chips"></div>
+      </div>
+      <div id="restockLivePreview" class="restock-live-preview">输入本次数量后，将在此预览更新后的库存与水位</div>
       <div class="sub-field-group">
         <label class="field-label" for="inputRestockReason">备注说明</label>
         <input id="inputRestockReason" type="text" class="text-input" value="采购补货入库" maxlength="60" />
       </div>
       <div class="modal-actions row">
         <button type="button" id="btnCancelRestock" class="ghost-btn">取消</button>
-        <button type="button" id="btnConfirmRestock" class="primary-cta">确认入库</button>
+        <button type="button" id="btnConfirmRestock" class="primary-cta">确认保存</button>
       </div>
     </div>
   </div>
@@ -722,6 +761,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261217v5"></script>
+  <script src="/static/app.js?v=20261219v6"></script>
 </body>
 </html>

@@ -29,13 +29,17 @@ def test_full_web_api_and_photo_checkin(tmp_path, monkeypatch):
 
     client = TestClient(app)
 
-    # 1. 目录、4胚、16自由夹心、6热门特调、实时核价与过敏拦截正常返回
+    # 1. 目录、4胚、16自由夹心、6热门特调、食材配图路径、实时核价与过敏拦截正常返回
     assert client.get("/").status_code == 200
     cat = client.get("/api/catalog").json()
     assert len(cat["sponges"]) == 4
     assert len(cat["fillings"]) == 16
     assert len(cat["presets"]) == 6
     assert len(cat["frosting_colors"]) == 5
+    assert all(item["image"].startswith("/static/assets/ingredients/") for item in cat["sponges"])
+    assert all(item["image"].startswith("/static/assets/ingredients/") for item in cat["fillings"])
+    assert all(item["image"].startswith("/static/assets/ingredients/") for item in cat["cream_flavors"])
+    assert all(item["image"].startswith("/static/assets/ingredients/") for item in cat["addons"])
 
     q_ok = client.post(
         "/api/quote",
@@ -44,13 +48,13 @@ def test_full_web_api_and_photo_checkin(tmp_path, monkeypatch):
             "sponge_code": "jasmine_tea",
             "fillings": ["matcha_ganache", "oreo_valrhona"],
             "addons": ["ribbon_bow", "crown_topper"],
-            "delivery_type": "campus_delivery",
+            "delivery_type": "delivery_6km",
             "allergies": "少糖",
         },
     )
     assert q_ok.status_code == 200
-    # 158 + 10(茶胚) + 12(6寸抹茶流心) + 0 + (12 + 15) + 8 = 215
-    assert q_ok.json()["total_price"] == 215.0
+    # 158 + 10(茶胚) + 12(6寸抹茶流心) + 0 + (12 + 15) + 12(3-6公里专送) = 219
+    assert q_ok.json()["total_price"] == 219.0
     assert q_ok.json()["allergy_conflict_warning"] is None
 
     q_conflict = client.post(
@@ -83,7 +87,7 @@ def test_full_web_api_and_photo_checkin(tmp_path, monkeypatch):
             "customer_phone_tail": "7788",
             "delivery_date": target_day,
             "delivery_slot": "下午 14:00-17:00",
-            "delivery_type": "campus_delivery",
+            "delivery_type": "delivery_3km",
             "delivery_address": "西门保安亭",
             "size_inch": 6,
             "sponge_code": "jasmine_tea",
@@ -99,7 +103,8 @@ def test_full_web_api_and_photo_checkin(tmp_path, monkeypatch):
     assert create_resp.status_code == 201
     created = create_resp.json()
     oid = created["id"]
-    assert created["total_price"] == 215.0
+    # 158 + 10 + 12 + 0 + 27 + 0(3公里内免配送费) = 207
+    assert created["total_price"] == 207.0
     assert created["sponge_code"] == "jasmine_tea"
     assert created["fillings"] == ["matcha_ganache", "oreo_valrhona"]
     assert created["reference_photo_url"].startswith("/uploads/REF_")

@@ -73,9 +73,13 @@ app.add_middleware(
 async def disable_static_cache(request, call_next):
     """禁用 HTML 与静态资源浏览器强缓存，确保迭代更新后普通刷新即刻生效。"""
     response = await call_next(request)
-    if request.url.path == "/" or request.url.path.startswith("/static/"):
+    if request.url.path == "/" or (
+        request.url.path.startswith("/static/") and not request.url.path.startswith("/static/assets/")
+    ):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
+    elif request.url.path.startswith("/static/assets/"):
+        response.headers["Cache-Control"] = "public, max-age=86400"
     return response
 
 

@@ -83,30 +83,30 @@ def seed_demo_data(db_path: Path | str | None = None, reset: bool = True, anchor
     demo_specs = [
         # --- 历史已完成订单（过去 24 天） ---
         (-24, "下午 14:00-17:00", "林同学", "3812", "web_customer", "pickup", "", 6, "original", ["strawberry", "taro_paste"], "sakura_pink", ["number_candle"], "林溪20岁快乐", "", "completed", ""),
-        (-21, "晚上 18:00-20:30", "周同学", "1904", "mcp_dm", "campus_delivery", "西门保安亭", 8, "pandan", ["mango", "grape_boba"], "butter_yellow", ["crown_topper", "ribbon_bow"], "寝室团建开心", "少糖", "completed", "小红书私信定制"),
+        (-21, "晚上 18:00-20:30", "周同学", "1904", "mcp_dm", "delivery_3km", "西门保安亭", 8, "pandan", ["mango", "grape_boba"], "butter_yellow", ["crown_topper", "ribbon_bow"], "寝室团建开心", "少糖", "completed", "小红书私信定制"),
         (-18, "下午 14:00-17:00", "小陈", "6621", "web_customer", "pickup", "", 4, "cocoa", ["oreo_valrhona", "creme_brulee"], "cocoa_milk", [], "Happy Birthday", "", "completed", ""),
-        (-15, "下午 14:00-17:00", "阿宁", "4450", "mcp_dm", "campus_delivery", "南门快递驿站", 6, "jasmine_tea", ["white_peach", "green_grape"], "sakura_pink", ["extra_fruit"], "阿宁21岁顺遂", "不要芒果", "completed", "微信语音转单"),
+        (-15, "下午 14:00-17:00", "阿宁", "4450", "mcp_dm", "delivery_3km", "南门快递驿站", 6, "jasmine_tea", ["white_peach", "green_grape"], "sakura_pink", ["extra_fruit"], "阿宁21岁顺遂", "不要芒果", "completed", "微信语音转单"),
         (-12, "上午 10:00-12:00", "苏同学", "7731", "web_customer", "pickup", "", 6, "cocoa", ["sea_salt_caramel", "hazelnut_crunch"], "cocoa_milk", ["ribbon_bow"], "周年纪念日快乐", "", "completed", ""),
-        (-9, "晚上 18:00-20:30", "小陆", "5209", "web_customer", "campus_delivery", "东门菜鸟驿站", 6, "jasmine_tea", ["matcha_ganache", "oreo_valrhona"], "mint_sage", ["number_candle"], "室长生日快乐", "少奶油", "completed", ""),
+        (-9, "晚上 18:00-20:30", "小陆", "5209", "web_customer", "delivery_6km", "万达广场2号门", 6, "jasmine_tea", ["matcha_ganache", "oreo_valrhona"], "mint_sage", ["number_candle"], "室长生日快乐", "少奶油", "completed", ""),
         (-6, "下午 14:00-17:00", "许同学", "8113", "mcp_dm", "pickup", "", 8, "original", ["taro_paste", "salted_yolk_floss"], "ivory", ["crown_topper", "macaron_ring"], "社团招新庆功", "有同学对坚果过敏，严禁坚果碎", "completed", "抖音私信录单"),
         (-3, "下午 14:00-17:00", "唐同学", "2945", "web_customer", "pickup", "", 4, "pandan", ["durian", "mango"], "butter_yellow", ["number_candle"], "考完试犒劳自己", "", "completed", ""),
-        (-1, "晚上 18:00-20:30", "江同学", "9032", "web_customer", "campus_delivery", "西门公交站", 6, "cocoa", ["blueberry_jam", "oreo_valrhona"], "cocoa_milk", ["ribbon_bow"], "江江天天开心", "", "completed", ""),
+        (-1, "晚上 18:00-20:30", "江同学", "9032", "web_customer", "delivery_3km", "西门公交站", 6, "cocoa", ["blueberry_jam", "oreo_valrhona"], "cocoa_milk", ["ribbon_bow"], "江江天天开心", "", "completed", ""),
 
         # --- 今日订单（不同制作节点） ---
         (0, "上午 10:00-12:00", "沐沐", "1028", "web_customer", "pickup", "", 4, "original", ["strawberry", "pull_mochi"], "sakura_pink", ["number_candle"], "沐沐19岁快乐", "", "completed", "一早来自提"),
-        (0, "下午 14:00-17:00", "阿梨", "5567", "web_customer", "campus_delivery", "西门宿管旁", 6, "jasmine_tea", ["white_peach", "green_grape"], "sakura_pink", ["crown_topper", "ribbon_bow"], "祝阿梨20岁发光发亮", "坚果过敏！严禁坚果碎", "ready", "高危过敏备注"),
+        (0, "下午 14:00-17:00", "阿梨", "5567", "web_customer", "delivery_3km", "西门宿管旁", 6, "jasmine_tea", ["white_peach", "green_grape"], "sakura_pink", ["crown_topper", "ribbon_bow"], "祝阿梨20岁发光发亮", "坚果过敏！严禁坚果碎", "ready", "高危过敏备注"),
         (0, "下午 14:00-17:00", "何同学", "3341", "mcp_dm", "pickup", "", 6, "pandan", ["mango", "grape_boba"], "butter_yellow", ["number_candle"], "老何生日大吉", "少糖", "making", "小红书私信由AI录单"),
-        (0, "晚上 18:00-20:30", "温同学", "7820", "web_customer", "campus_delivery", "北门食堂门口", 8, "jasmine_tea", ["matcha_ganache", "oreo_valrhona"], "mint_sage", ["ribbon_bow", "macaron_ring"], "306寝室全家福", "", "prepping", "晚上聚餐用"),
+        (0, "晚上 18:00-20:30", "温同学", "7820", "web_customer", "delivery_6km", "星河湾小区东门", 8, "jasmine_tea", ["matcha_ganache", "oreo_valrhona"], "mint_sage", ["ribbon_bow", "macaron_ring"], "306寝室全家福", "", "prepping", "晚上聚餐用"),
 
-        # --- 明日订单（合计 4.0 / 5.0 产能点，触发高危忌口 + 奶油/草莓/蓝莓/茉莉茶胚缺口预警） ---
+        # --- 明日订单（合计 4.0 / 5.0 档期，触发高危忌口 + 奶油/草莓/蓝莓/茉莉茶胚缺口预警） ---
         (1, "上午 10:00-12:00", "小鹿", "6102", "web_customer", "pickup", "", 6, "original", ["strawberry", "pull_mochi"], "sakura_pink", ["extra_fruit", "ribbon_bow"], "小鹿21岁万事胜意", "严重坚果过敏，少糖", "accepted", "小红书同款粉白蝴蝶结风"),
-        (1, "下午 14:00-17:00", "顾同学", "4489", "mcp_dm", "campus_delivery", "西门校医院旁", 6, "jasmine_tea", ["white_peach", "green_grape"], "mint_sage", ["crown_topper"], "学姐毕业答辩顺利", "不要芒果，不放酒精", "accepted", "抖音私信AI接单"),
+        (1, "下午 14:00-17:00", "顾同学", "4489", "mcp_dm", "delivery_3km", "西门校医院旁", 6, "jasmine_tea", ["white_peach", "green_grape"], "mint_sage", ["crown_topper"], "学姐毕业答辩顺利", "不要芒果，不放酒精", "accepted", "抖音私信AI接单"),
         (1, "下午 14:00-17:00", "沈同学", "2218", "web_customer", "pickup", "", 6, "cocoa", ["blueberry_jam", "strawberry"], "ivory", ["macaron_ring"], "纪念日快乐呀", "", "accepted", "加一张空白小卡片"),
-        (1, "晚上 18:00-20:30", "宋同学", "8890", "web_customer", "campus_delivery", "南门体育馆入口", 6, "jasmine_tea", ["matcha_ganache", "taro_paste"], "mint_sage", ["number_candle"], "篮球队长生日快乐", "少奶油", "accepted", ""),
+        (1, "晚上 18:00-20:30", "宋同学", "8890", "web_customer", "delivery_3km", "南门体育馆入口", 6, "jasmine_tea", ["matcha_ganache", "taro_paste"], "mint_sage", ["number_candle"], "篮球队长生日快乐", "少奶油", "accepted", ""),
 
-        # --- 后天订单（接近满载 4.5 / 5.0 产能点，演示防爆单拦截） ---
+        # --- 后天订单（接近满载 4.5 / 5.0 档期，演示防爆单拦截） ---
         (2, "上午 10:00-12:00", "程同学", "3190", "web_customer", "pickup", "", 8, "original", ["taro_paste", "salted_yolk_floss"], "sakura_pink", ["crown_topper"], "程程生日快乐", "", "accepted", ""),
-        (2, "下午 14:00-17:00", "夏同学", "6742", "mcp_dm", "campus_delivery", "西门保安亭", 8, "pandan", ["pistachio_cream", "strawberry"], "mint_sage", ["ribbon_bow"], "冬日小确幸", "", "accepted", "小红书私信定制"),
+        (2, "下午 14:00-17:00", "夏同学", "6742", "mcp_dm", "delivery_3km", "西门保安亭", 8, "pandan", ["pistachio_cream", "strawberry"], "mint_sage", ["ribbon_bow"], "冬日小确幸", "", "accepted", "小红书私信定制"),
         (2, "晚上 18:00-20:30", "谢同学", "5013", "web_customer", "pickup", "", 8, "cocoa", ["sea_salt_caramel", "hazelnut_crunch"], "cocoa_milk", ["number_candle"], "祝老谢早日上岸", "不要水果夹心", "accepted", ""),
 
         # --- 大后天订单（余量充足） ---

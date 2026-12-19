@@ -54,21 +54,32 @@ def test_mcp_multistep_workflow_shared_sqlite(tmp_path, monkeypatch):
     assert r1["ok"] is True
     assert r1["can_accept_order"] is True
 
-    # Step 2: 精准算价（6寸158 + 斑斓胚10 + 芒果0 + 芋泥0 + 蝴蝶结12 + 蜡烛6 + 校门配送8 = 194）
+    # Step 2: 精准算价（6寸158 + 斑斓胚10 + 芒果0 + 芋泥0 + 蝴蝶结12 + 蜡烛6 + 3公里内免配送费0 = 186）
     r2 = json.loads(
         tool_calculate_cake_quote(
             size_inch=6,
             sponge_code="斑斓",
             fillings=["芒果", "芋泥"],
             addons=["丝绒蝴蝶结", "数字蜡烛"],
-            delivery_type="校门口配送",
+            delivery_type="3公里内配送",
             allergies="坚果过敏，少糖",
         )
     )
     assert r2["ok"] is True
-    assert r2["total_price"] == 194.0
-    assert r2["deposit_required"] == 58.0
+    assert r2["total_price"] == 186.0
+    assert r2["deposit_required"] == 55.0
     assert r2["allergy_conflict_warning"] is None
+
+    r2_far = json.loads(
+        tool_calculate_cake_quote(
+            size_inch=6,
+            sponge_code="斑斓",
+            fillings=["芒果", "芋泥"],
+            addons=["丝绒蝴蝶结", "数字蜡烛"],
+            delivery_type="3-6公里专送",
+        )
+    )
+    assert r2_far["total_price"] == 198.0
 
     # Step 3: 落单写入共享 SQLite
     r3 = json.loads(

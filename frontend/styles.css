@@ -2764,3 +2764,280 @@ button, input, select {
   .opt-card { padding: 8px 9px; }
   .compact-card { padding: 11px; }
 }
+
+/* ==================== v1.0 精致实拍菜单质感 · 奶油分类Tab · 配送阶梯 · 自定义补货 ==================== */
+
+/* 带实拍微距小图的精致选项卡片（彻底去 AI 味） */
+.opt-card.photo-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background: #fffdfb;
+  border-color: #ebe0d4;
+}
+
+.opt-card.photo-card:hover {
+  border-color: #d6a98a;
+  background: #fffaf5;
+}
+
+.opt-card.photo-card.selected {
+  background: #fff6ef;
+  border-color: var(--primary);
+  box-shadow: 0 4px 14px rgba(196, 86, 51, 0.13);
+}
+
+.ing-thumb-wrap {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #faf6f1;
+  border: 1px solid #f0e4d8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ing-thumb-wrap.round {
+  border-radius: 50%;
+}
+
+.ing-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.22s ease;
+}
+
+.opt-card.photo-card:hover .ing-thumb,
+.opt-card.photo-card.selected .ing-thumb {
+  transform: scale(1.06);
+}
+
+.photo-card-body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.photo-card-body .opt-title-row {
+  gap: 6px;
+}
+
+.photo-card-body .opt-title {
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.photo-card-body .opt-price {
+  flex-shrink: 0;
+  font-size: 11.5px;
+}
+
+.photo-card-body .opt-desc {
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+/* 主理人搭配卡片内的迷你圆形食材组合缩略图 */
+.preset-card {
+  gap: 7px;
+}
+
+.preset-thumb-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.preset-thumbs {
+  display: flex;
+  align-items: center;
+}
+
+.preset-mini-img {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #faf6f1;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 6px rgba(64, 38, 22, 0.12);
+  margin-left: -7px;
+}
+
+.preset-mini-img:first-child {
+  margin-left: 0;
+}
+
+/* 奶油装饰 3 分类子面板切换 */
+.cream-sub-panel {
+  display: none;
+}
+
+.cream-sub-panel.active {
+  display: block;
+}
+
+/* 交付方式主切换（到店自提 vs 同城专送）与 3 档距离阶梯 */
+.delivery-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.delivery-mode-btn {
+  border: 1.5px solid #e7d9ca;
+  background: #fffdfb;
+  border-radius: 13px;
+  padding: 10px 12px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: all 0.16s ease;
+}
+
+.delivery-mode-btn strong {
+  font-size: 13.5px;
+  color: var(--text);
+}
+
+.delivery-mode-btn span {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.delivery-mode-btn.selected {
+  border-color: var(--primary);
+  background: #fff5ee;
+  box-shadow: 0 3px 10px rgba(196, 86, 51, 0.12);
+}
+
+.delivery-mode-btn.selected strong {
+  color: var(--primary);
+}
+
+.delivery-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+
+.delivery-tier-btn {
+  border: 1.5px solid #e7d9ca;
+  background: #fffdfb;
+  border-radius: 11px;
+  padding: 8px 7px;
+  text-align: center;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  transition: all 0.15s ease;
+}
+
+.delivery-tier-btn strong {
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.delivery-tier-btn .tier-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--primary);
+  background: #fdf0e8;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.delivery-tier-btn.selected {
+  border-color: var(--primary);
+  background: #fff5ee;
+}
+
+.delivery-tier-btn.selected .tier-badge {
+  background: var(--primary);
+  color: #fff;
+}
+
+.delivery-tip-box {
+  margin-top: 8px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: #faf5ef;
+  border: 1px dashed #e3d2c0;
+  font-size: 12px;
+  color: #6b5546;
+  line-height: 1.45;
+}
+
+/* 商家自定义采购入库弹窗（入库/盘亏切换 + 实时水位预览） */
+.restock-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  background: var(--surface-soft);
+  padding: 4px;
+  border-radius: 11px;
+  margin-top: 10px;
+}
+
+.restock-mode-btn {
+  border: none;
+  background: transparent;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.restock-mode-btn.active {
+  background: #fff;
+  color: var(--primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.restock-live-preview {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #f6faf7;
+  border: 1px solid #cce6d5;
+  font-size: 12.5px;
+  color: #216343;
+  line-height: 1.45;
+}
+
+.restock-live-preview.warn {
+  background: #fff7ed;
+  border-color: #f4d2ab;
+  color: #9c4a12;
+}
+
+@media (max-width: 560px) {
+  .ing-thumb-wrap {
+    width: 46px;
+    height: 46px;
+  }
+  .delivery-tier-grid {
+    grid-template-columns: 1fr;
+  }
+  .delivery-tier-btn {
+    flex-direction: row;
+    justify-content: space-between;
+    padding: 9px 11px;
+  }
+}

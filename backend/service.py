@@ -18,11 +18,14 @@ from .config import (
     CAKE_HEIGHT_RULES,
     CREAM_FLAVOR_RULES,
     DEFAULT_DAILY_MAX_CAPACITY,
+    DELIVERY_LEGACY_ALIAS,
     DELIVERY_RULES,
     DELIVERY_SLOTS,
     DEPOSIT_RATE,
     FILLING_RULES,
     FROSTING_COLORS,
+    INGREDIENT_CATEGORIES,
+    INGREDIENT_CATEGORY_MAP,
     ORDER_STATUS_FLOW,
     ORDER_STATUS_MAP,
     PRESET_COMBOS,
@@ -77,6 +80,7 @@ def get_catalog() -> dict[str, Any]:
                 "extra_price": v["extra_price"],
                 "desc": v["desc"],
                 "contains_nuts": bool(v.get("contains_nuts", False)),
+                "image": f"/static/assets/ingredients/cream_{k}.jpg",
             }
             for k, v in CREAM_FLAVOR_RULES.items()
         ],
@@ -95,6 +99,7 @@ def get_catalog() -> dict[str, Any]:
                 "hex_side_b": v["hex_side_b"],
                 "stroke": v["stroke"],
                 "speckle": v["speckle"],
+                "image": f"/static/assets/ingredients/sponge_{k}.jpg",
             }
             for k, v in SPONGE_RULES.items()
         ],
@@ -107,6 +112,7 @@ def get_catalog() -> dict[str, Any]:
                 "extra_by_size": v["extra_by_size"],
                 "color": v["color"],
                 "contains_nuts": bool(v.get("contains_nuts", False)),
+                "image": f"/static/assets/ingredients/filling_{k}.jpg",
             }
             for k, v in FILLING_RULES.items()
         ],
@@ -122,16 +128,39 @@ def get_catalog() -> dict[str, Any]:
             for k, v in FROSTING_COLORS.items()
         ],
         "addons": [
-            {"code": k, "name": v["name"], "price": v["price"]}
+            {
+                "code": k,
+                "name": v["name"],
+                "price": v["price"],
+                "image": f"/static/assets/ingredients/addon_{k}.jpg",
+            }
             for k, v in ADDON_RULES.items()
         ],
         "delivery_types": [
-            {"code": k, "name": v["name"], "fee": v["fee"]}
+            {
+                "code": k,
+                "name": v["name"],
+                "short_name": v["short_name"],
+                "fee": v["fee"],
+                "requires_address": bool(v.get("requires_address", False)),
+                "badge": v.get("badge", ""),
+                "desc": v.get("desc", ""),
+            }
             for k, v in DELIVERY_RULES.items()
         ],
+        "ingredient_categories": list(INGREDIENT_CATEGORIES),
         "delivery_slots": list(DELIVERY_SLOTS),
         "status_flow": list(ORDER_STATUS_FLOW),
     }
+
+
+def _resolve_delivery_type(delivery_type: str) -> str:
+    """解析交付方式编码，兼容旧版 campus_delivery -> delivery_3km。"""
+    key = (delivery_type or "pickup").strip()
+    key = DELIVERY_LEGACY_ALIAS.get(key, key)
+    if key not in DELIVERY_RULES:
+        raise ValueError(f"不支持的交付方式：{delivery_type}，可选：{' / '.join(DELIVERY_RULES.keys())}")
+    return key
 
 
 def _validate_date_str(date_str: str) -> date:
@@ -276,8 +305,7 @@ def calculate_quote(
     """根据标准价目表精确计算：尺寸基础价 + 加高三层加价 + 戚风胚 + 双/三层夹心阶梯加价 + 奶油口味 + 配件 + 配送费。"""
     if size_inch not in SIZE_RULES:
         raise ValueError(f"不支持的尺寸：{size_inch} 寸，可选：4 / 6 / 8")
-    if delivery_type not in DELIVERY_RULES:
-        raise ValueError(f"不支持的交付方式：{delivery_type}，可选：pickup / campus_delivery")
+    dt_key = _resolve_delivery_type(delivery_type)
     cf_key = cream_flavor if cream_flavor in CREAM_FLAVOR_RULES else "classic_milk"
     sw_key = sweetness if sweetness in SWEETNESS_RULES else "less_50"
 
@@ -293,7 +321,7 @@ def calculate_quote(
     height_cfg = CAKE_HEIGHT_RULES[ht]
     sponge_cfg = SPONGE_RULES[sp]
     cream_cfg = CREAM_FLAVOR_RULES[cf_key]
-    delivery_cfg = DELIVERY_RULES[delivery_type]
+    delivery_cfg = DELIVERY_RULES[dt_key]
 
     filling_items = [
         {
@@ -348,8 +376,10 @@ def calculate_quote(
         "fillings": fl_list,
         "filling_items": filling_items,
         "flavor_name": display_name,
-        "delivery_type": delivery_type,
+        "delivery_type": dt_key,
         "delivery_name": delivery_cfg["name"],
+        "delivery_badge": delivery_cfg.get("badge", ""),
+        "delivery_desc": delivery_cfg.get("desc", ""),
         "breakdown": {
             "base_price": size_cfg["base_price"],
             "height_extra": height_cfg["extra_price"],
@@ -634,7 +664,10 @@ def _row_to_order_dict(row, events: list[dict] | None = None) -> dict[str, Any]:
     frosting_cfg = FROSTING_COLORS.get(frosting_code, FROSTING_COLORS["ivory"])
     d["frosting_color_name"] = frosting_cfg["name"]
     d["frosting_hex"] = frosting_cfg["hex_side"]
-    d["delivery_type_name"] = DELIVERY_RULES.get(d["delivery_type"], {}).get("name", d["delivery_type"])
+    raw_dt = d.get("delivery_type") or "pickup"
+    norm_dt = DELIVERY_LEGACY_ALIAS.get(raw_dt, raw_dt)
+    d["delivery_type"] = norm_dt
+    d["delivery_type_name"] = DELIVERY_RULES.get(norm_dt, {}).get("name", raw_dt)
     status_info = ORDER_STATUS_MAP.get(d["status"], {"label": d["status"], "desc": ""})
     d["status_label"] = status_info["label"]
     d["status_desc"] = status_info["desc"]
@@ -679,9 +712,10 @@ def create_order(
     if delivery_slot not in DELIVERY_SLOTS:
         raise ValueError(f"无效交付时段：{delivery_slot}，可选：{' / '.join(DELIVERY_SLOTS)}")
 
+    dt_key = _resolve_delivery_type(delivery_type)
     delivery_address = delivery_address.strip()
-    if delivery_type == "campus_delivery" and not delivery_address:
-        raise ValueError("选择校门口冷链配送时，请填写配送地点（如：西门保安亭）")
+    if DELIVERY_RULES[dt_key].get("requires_address") and not delivery_address:
+        raise ValueError("选择同城专送时，请填写详细收货地址（如：小区/门牌或校门口位置）")
 
     phone_digits = "".join(ch for ch in str(customer_phone_tail) if ch.isdigit())
     phone_tail = phone_digits[-4:] if len(phone_digits) >= 4 else (phone_digits.zfill(4) if phone_digits else "0000")
@@ -749,7 +783,7 @@ def create_order(
                 source,
                 delivery_date,
                 delivery_slot,
-                delivery_type,
+                dt_key,
                 delivery_address,
                 size_inch,
                 ht,
@@ -1169,6 +1203,7 @@ def get_inventory_and_shortage_report(
                 {
                     "code": code,
                     "name": ing["name"],
+                    "category": INGREDIENT_CATEGORY_MAP.get(code, "其他"),
                     "unit": ing["unit"],
                     "status": status,
                     "status_label": status_label,
@@ -1184,6 +1219,7 @@ def get_inventory_and_shortage_report(
             {
                 "code": code,
                 "name": ing["name"],
+                "category": INGREDIENT_CATEGORY_MAP.get(code, "其他"),
                 "unit": ing["unit"],
                 "stock_qty": stock,
                 "safety_threshold": safety,
@@ -1209,6 +1245,7 @@ def get_inventory_and_shortage_report(
         "critical_count": critical_count,
         "low_count": low_count,
         "estimated_purchase_cost": estimated_total_cost,
+        "categories": list(INGREDIENT_CATEGORIES),
         "purchase_list": purchase_list,
         "ingredients": items,
         "recent_logs": recent_logs,

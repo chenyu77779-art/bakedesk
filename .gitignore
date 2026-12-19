@@ -14,10 +14,11 @@ data/*.db-journal
 data/uploads/
 *.log
 
-# 媒体与临时截图文件
+# 媒体与临时截图文件（保留前端精简食材缩略图）
 *.png
 *.jpg
 *.jpeg
+!frontend/assets/ingredients/*.jpg
 *.mp4
 *.mov
 *.wav
