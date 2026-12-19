@@ -18,7 +18,7 @@ from .config import (
     STOCK_DEDUCTED_STATUSES,
 )
 from .db import db_session, init_db
-from .service import resolve_cake_recipe
+from .service import analyze_review_with_ai, resolve_cake_recipe
 
 
 def _calc_seed_pricing(
@@ -83,11 +83,11 @@ def seed_demo_data(db_path: Path | str | None = None, reset: bool = True, anchor
     demo_specs = [
         # --- 历史已完成订单（过去 24 天） ---
         (-24, "下午 14:00-17:00", "林同学", "3812", "web_customer", "pickup", "", 6, "original", ["strawberry", "taro_paste"], "sakura_pink", ["number_candle"], "林溪20岁快乐", "", "completed", ""),
-        (-21, "晚上 18:00-20:30", "周同学", "1904", "mcp_dm", "delivery_3km", "西门保安亭", 8, "pandan", ["mango", "grape_boba"], "butter_yellow", ["crown_topper", "ribbon_bow"], "寝室团建开心", "少糖", "completed", "小红书私信定制"),
+        (-21, "晚上 18:00-20:30", "周同学", "1904", "mcp_dm", "delivery_3km", "西门保安亭", 8, "pandan", ["mango", "grape_boba"], "butter_yellow", ["crown_topper", "ribbon_bow"], "寝室团建开心", "", "completed", "小红书私信定制；少糖"),
         (-18, "下午 14:00-17:00", "小陈", "6621", "web_customer", "pickup", "", 4, "cocoa", ["oreo_valrhona", "creme_brulee"], "cocoa_milk", [], "Happy Birthday", "", "completed", ""),
         (-15, "下午 14:00-17:00", "阿宁", "4450", "mcp_dm", "delivery_3km", "南门快递驿站", 6, "jasmine_tea", ["white_peach", "green_grape"], "sakura_pink", ["extra_fruit"], "阿宁21岁顺遂", "不要芒果", "completed", "微信语音转单"),
         (-12, "上午 10:00-12:00", "苏同学", "7731", "web_customer", "pickup", "", 6, "cocoa", ["sea_salt_caramel", "hazelnut_crunch"], "cocoa_milk", ["ribbon_bow"], "周年纪念日快乐", "", "completed", ""),
-        (-9, "晚上 18:00-20:30", "小陆", "5209", "web_customer", "delivery_6km", "万达广场2号门", 6, "jasmine_tea", ["matcha_ganache", "oreo_valrhona"], "mint_sage", ["number_candle"], "室长生日快乐", "少奶油", "completed", ""),
+        (-9, "晚上 18:00-20:30", "小陆", "5209", "web_customer", "delivery_6km", "万达广场2号门", 6, "jasmine_tea", ["matcha_ganache", "oreo_valrhona"], "mint_sage", ["number_candle"], "室长生日快乐", "", "completed", "少奶油"),
         (-6, "下午 14:00-17:00", "许同学", "8113", "mcp_dm", "pickup", "", 8, "original", ["taro_paste", "salted_yolk_floss"], "ivory", ["crown_topper", "macaron_ring"], "社团招新庆功", "有同学对坚果过敏，严禁坚果碎", "completed", "抖音私信录单"),
         (-3, "下午 14:00-17:00", "唐同学", "2945", "web_customer", "pickup", "", 4, "pandan", ["durian", "mango"], "butter_yellow", ["number_candle"], "考完试犒劳自己", "", "completed", ""),
         (-1, "晚上 18:00-20:30", "江同学", "9032", "web_customer", "delivery_3km", "西门公交站", 6, "cocoa", ["blueberry_jam", "oreo_valrhona"], "cocoa_milk", ["ribbon_bow"], "江江天天开心", "", "completed", ""),
@@ -95,14 +95,14 @@ def seed_demo_data(db_path: Path | str | None = None, reset: bool = True, anchor
         # --- 今日订单（不同制作节点） ---
         (0, "上午 10:00-12:00", "沐沐", "1028", "web_customer", "pickup", "", 4, "original", ["strawberry", "pull_mochi"], "sakura_pink", ["number_candle"], "沐沐19岁快乐", "", "completed", "一早来自提"),
         (0, "下午 14:00-17:00", "阿梨", "5567", "web_customer", "delivery_3km", "西门宿管旁", 6, "jasmine_tea", ["white_peach", "green_grape"], "sakura_pink", ["crown_topper", "ribbon_bow"], "祝阿梨20岁发光发亮", "坚果过敏！严禁坚果碎", "ready", "高危过敏备注"),
-        (0, "下午 14:00-17:00", "何同学", "3341", "mcp_dm", "pickup", "", 6, "pandan", ["mango", "grape_boba"], "butter_yellow", ["number_candle"], "老何生日大吉", "少糖", "making", "小红书私信由AI录单"),
+        (0, "下午 14:00-17:00", "何同学", "3341", "mcp_dm", "pickup", "", 6, "pandan", ["mango", "grape_boba"], "butter_yellow", ["number_candle"], "老何生日大吉", "", "making", "小红书私信由AI录单；少糖"),
         (0, "晚上 18:00-20:30", "温同学", "7820", "web_customer", "delivery_6km", "星河湾小区东门", 8, "jasmine_tea", ["matcha_ganache", "oreo_valrhona"], "mint_sage", ["ribbon_bow", "macaron_ring"], "306寝室全家福", "", "prepping", "晚上聚餐用"),
 
         # --- 明日订单（合计 4.0 / 5.0 档期，触发高危忌口 + 奶油/草莓/蓝莓/茉莉茶胚缺口预警） ---
-        (1, "上午 10:00-12:00", "小鹿", "6102", "web_customer", "pickup", "", 6, "original", ["strawberry", "pull_mochi"], "sakura_pink", ["extra_fruit", "ribbon_bow"], "小鹿21岁万事胜意", "严重坚果过敏，少糖", "accepted", "小红书同款粉白蝴蝶结风"),
+        (1, "上午 10:00-12:00", "小鹿", "6102", "web_customer", "pickup", "", 6, "original", ["strawberry", "pull_mochi"], "sakura_pink", ["extra_fruit", "ribbon_bow"], "小鹿21岁万事胜意", "严重坚果过敏", "accepted", "小红书同款粉白蝴蝶结风；少糖"),
         (1, "下午 14:00-17:00", "顾同学", "4489", "mcp_dm", "delivery_3km", "西门校医院旁", 6, "jasmine_tea", ["white_peach", "green_grape"], "mint_sage", ["crown_topper"], "学姐毕业答辩顺利", "不要芒果，不放酒精", "accepted", "抖音私信AI接单"),
         (1, "下午 14:00-17:00", "沈同学", "2218", "web_customer", "pickup", "", 6, "cocoa", ["blueberry_jam", "strawberry"], "ivory", ["macaron_ring"], "纪念日快乐呀", "", "accepted", "加一张空白小卡片"),
-        (1, "晚上 18:00-20:30", "宋同学", "8890", "web_customer", "delivery_3km", "南门体育馆入口", 6, "jasmine_tea", ["matcha_ganache", "taro_paste"], "mint_sage", ["number_candle"], "篮球队长生日快乐", "少奶油", "accepted", ""),
+        (1, "晚上 18:00-20:30", "宋同学", "8890", "web_customer", "delivery_3km", "南门体育馆入口", 6, "jasmine_tea", ["matcha_ganache", "taro_paste"], "mint_sage", ["number_candle"], "篮球队长生日快乐", "", "accepted", "少奶油"),
 
         # --- 后天订单（接近满载 4.5 / 5.0 档期，演示防爆单拦截） ---
         (2, "上午 10:00-12:00", "程同学", "3190", "web_customer", "pickup", "", 8, "original", ["taro_paste", "salted_yolk_floss"], "sakura_pink", ["crown_topper"], "程程生日快乐", "", "accepted", ""),
@@ -115,6 +115,8 @@ def seed_demo_data(db_path: Path | str | None = None, reset: bool = True, anchor
 
     with db_session(target) as conn:
         if reset:
+            conn.execute("DELETE FROM order_reviews")
+            conn.execute("DELETE FROM order_messages")
             conn.execute("DELETE FROM order_events")
             conn.execute("DELETE FROM inventory_logs")
             conn.execute("DELETE FROM orders")
@@ -241,6 +243,116 @@ def seed_demo_data(db_path: Path | str | None = None, reset: bool = True, anchor
                     """,
                     (order_id, st, st_info["label"], detail, op, ev_dt.strftime("%Y-%m-%d %H:%M:%S")),
                 )
+
+        # 预置 4 条历史已完成订单的真实感评价（含 1 条 3 星改进预警，用于展示 AI 提炼建议与顶部差评提醒）
+        seed_reviews = [
+            (
+                f"BK-{(today + timedelta(days=-1)).isoformat().replace('-', '')}-01",
+                "江同学",
+                0,
+                3,
+                3,
+                4,
+                3,
+                ["略偏甜腻", "配饰移位"],
+                "蓝莓和奥利奥脆珠挺好吃，但整体奶油还是稍微有点甜腻，而且送到西门的时候蝴蝶结有一点点歪掉了，希望以后配送加固一下～",
+                "",
+                (today + timedelta(days=-1)).isoformat() + " 21:35:00",
+            ),
+            (
+                f"BK-{(today + timedelta(days=-3)).isoformat().replace('-', '')}-01",
+                "唐同学",
+                0,
+                5,
+                5,
+                5,
+                5,
+                ["奶油轻盈不腻", "水果新鲜", "颜值很还原"],
+                "斑斓胚配金枕榴莲太香了！4寸一个人吃刚好，动物奶油完全不糊嘴，拍照发朋友圈好多人问链接！",
+                "谢谢唐同学喜欢！新鲜烤制的斑斓胚配榴莲是我们的招牌，下次自提提前说一声给您多塞点果肉～",
+                (today + timedelta(days=-3)).isoformat() + " 19:20:00",
+            ),
+            (
+                f"BK-{(today + timedelta(days=-6)).isoformat().replace('-', '')}-01",
+                "许同学",
+                0,
+                5,
+                5,
+                5,
+                5,
+                ["奶油轻盈不腻", "颜值很还原", "忌口很细心"],
+                "专门避开了坚果过敏，店主还贴心在盒上写了提醒，芋泥肉松全寝室抢光了！",
+                "收到好评太开心啦！严控过敏原是我们的底线，祝社团越来越好～",
+                (today + timedelta(days=-6)).isoformat() + " 20:15:00",
+            ),
+            (
+                f"BK-{(today + timedelta(days=-9)).isoformat().replace('-', '')}-01",
+                "小陆",
+                1,
+                4,
+                5,
+                4,
+                4,
+                ["奶油轻盈不腻", "写字一般"],
+                "抹茶流心微苦特别赞，室长超喜欢，就是巧克力牌上字稍微挤了一点，要是排版再舒展些就满分了。",
+                "",
+                (today + timedelta(days=-9)).isoformat() + " 22:10:00",
+            ),
+        ]
+        for (oid, cname, anon, r_all, r_t, r_v, r_d, tags, cmt, m_reply, r_ts) in seed_reviews:
+            ord_r = conn.execute("SELECT size_inch, flavor_name FROM orders WHERE id = ?", (oid,)).fetchone()
+            if not ord_r:
+                continue
+            cake_desc = f"{ord_r['size_inch']}寸 {ord_r['flavor_name']}"
+            ai_out = analyze_review_with_ai(r_all, r_t, r_v, r_d, tags, cmt, cake_desc=cake_desc)
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO order_reviews (
+                    order_id, customer_name, is_anonymous,
+                    rating, taste_rating, visual_rating, delivery_rating,
+                    tags_json, comment, sentiment, needs_attention,
+                    ai_summary, ai_actions_json, ai_source,
+                    merchant_reply, merchant_replied_at, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    oid,
+                    cname,
+                    anon,
+                    r_all,
+                    r_t,
+                    r_v,
+                    r_d,
+                    json.dumps(tags, ensure_ascii=False),
+                    cmt,
+                    ai_out["sentiment"],
+                    1 if ai_out["needs_attention"] else 0,
+                    ai_out["ai_summary"],
+                    json.dumps(ai_out["ai_actions"], ensure_ascii=False),
+                    ai_out["ai_source"],
+                    m_reply,
+                    r_ts if m_reply else "",
+                    r_ts,
+                ),
+            )
+
+        # 预置 2 组顾客留言（1 组已答复的今日单内定制沟通 + 1 条未读售前咨询）
+        today_ali_id = f"BK-{today.isoformat().replace('-', '')}-02"
+        demo_msgs = [
+            (today_ali_id, today_ali_id, "阿梨", "customer", "老板好～我的丝绒蝴蝶结可以换成浅香槟色吗？", 1, 1, f"{today.isoformat()} 10:12:00"),
+            (today_ali_id, today_ali_id, "阿梨", "merchant", "没问题呀阿梨！已经给你换成浅香槟色丝绒蝴蝶结了，下午送达前拍成品图给你看～", 1, 1, f"{today.isoformat()} 10:18:00"),
+            ("PRE-DEMO01", "", "小栀", "customer", "请问周末 6 寸韩式加高款能手绘一只马尔济斯小狗吗？我等下上传网图参考！", 0, 1, f"{today.isoformat()} 11:05:00"),
+        ]
+        for (tkey, oid, cname, role, content, rm, rc, mts) in demo_msgs:
+            conn.execute(
+                """
+                INSERT INTO order_messages (
+                    thread_key, order_id, customer_name, sender_role, content,
+                    is_read_by_merchant, is_read_by_customer, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (tkey, oid, cname, role, content, rm, rc, mts),
+            )
 
     return {
         "db_path": str(target),

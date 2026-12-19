@@ -248,3 +248,33 @@ def test_ops_brief_and_combined_check(demo_db):
     )
     assert check["can_accept_order"] is True
     assert check["stock_sufficient"] is False
+
+
+def test_ai_review_distinguishes_praise_vs_complaint():
+    """验证中文正向否定表达（如「轻盈不腻」「完全不糊嘴」）绝不被误判为差评，而真实吐槽精准提炼。"""
+    from backend.service import analyze_review_with_ai
+
+    praise = analyze_review_with_ai(
+        rating=5,
+        taste_rating=5,
+        visual_rating=5,
+        delivery_rating=5,
+        tags=["奶油轻盈不腻", "水果新鲜", "颜值很还原"],
+        comment="动物奶油完全不糊嘴，甜度刚好，写字超好看！",
+        cake_desc="6寸 斑斓胚 · 金枕榴莲",
+    )
+    assert praise["needs_attention"] is False
+    assert praise["sentiment"] == "positive"
+
+    complaint = analyze_review_with_ai(
+        rating=3,
+        taste_rating=3,
+        visual_rating=4,
+        delivery_rating=3,
+        tags=["略偏甜腻", "配饰移位"],
+        comment="奶油稍微有点甜腻，送到时蝴蝶结歪掉了",
+        cake_desc="6寸 可可胚 · 蓝莓奥利奥",
+    )
+    assert complaint["needs_attention"] is True
+    assert complaint["sentiment"] == "improve"
+    assert len(complaint["ai_actions"]) >= 2

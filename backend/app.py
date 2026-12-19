@@ -27,14 +27,20 @@ from .service import (
     calculate_quote,
     check_capacity_and_stock,
     check_daily_capacity,
+    create_message,
     create_order,
+    create_or_update_review,
     get_calendar_capacity,
     get_catalog,
     get_dashboard_summary,
     get_inventory_and_shortage_report,
     get_ops_and_restock_brief,
     get_order_detail,
+    list_merchant_message_threads,
     list_orders,
+    list_reviews_with_ai_digest,
+    list_thread_messages,
+    reply_to_review,
     restock_ingredient,
     track_customer_orders,
     update_order_status,
@@ -134,6 +140,28 @@ class RestockRequest(BaseModel):
 class UploadPhotoRequest(BaseModel):
     image_data_url: str = Field(..., description="前端压缩后的 data:image/...;base64,... 图片数据")
     note: str = Field(default="新鲜出炉成品拍照打卡，期待你的好评！", max_length=160)
+
+
+class CreateMessageRequest(BaseModel):
+    thread_key: str = Field(default="", max_length=60)
+    order_id: str = Field(default="", max_length=40)
+    customer_name: str = Field(default="顾客", max_length=30)
+    sender_role: str = Field(..., description="customer / merchant")
+    content: str = Field(..., min_length=1, max_length=300)
+
+
+class CreateReviewRequest(BaseModel):
+    rating: int = Field(..., ge=1, le=5)
+    taste_rating: int = Field(default=5, ge=1, le=5)
+    visual_rating: int = Field(default=5, ge=1, le=5)
+    delivery_rating: int = Field(default=5, ge=1, le=5)
+    tags: list[str] = Field(default_factory=list)
+    comment: str = Field(default="", max_length=300)
+    is_anonymous: bool = Field(default=False)
+
+
+class ReplyReviewRequest(BaseModel):
+    reply_text: str = Field(..., min_length=1, max_length=300)
 
 
 @app.get("/api/health")
@@ -366,6 +394,74 @@ def api_ops_brief(
 ) -> dict[str, Any]:
     try:
         return get_ops_and_restock_brief(target_date=target_date, days_ahead=days_ahead)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ==================== 双向留言（售前咨询 + 单内沟通）与收货评价 AI 提炼 API ====================
+
+@app.get("/api/messages/thread")
+def api_thread_messages(
+    thread_key: str = Query(..., min_length=1),
+    mark_read_for: str = Query(default=""),
+) -> list[dict[str, Any]]:
+    try:
+        return list_thread_messages(thread_key=thread_key, mark_read_for=mark_read_for)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/merchant/messages")
+def api_merchant_messages() -> list[dict[str, Any]]:
+    return list_merchant_message_threads()
+
+
+@app.post("/api/messages", status_code=201)
+def api_create_message(payload: CreateMessageRequest) -> dict[str, Any]:
+    try:
+        return create_message(
+            thread_key=payload.thread_key or payload.order_id,
+            sender_role=payload.sender_role,
+            content=payload.content,
+            customer_name=payload.customer_name,
+            order_id=payload.order_id,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/orders/{order_id}/review", status_code=201)
+def api_submit_review(order_id: str, payload: CreateReviewRequest) -> dict[str, Any]:
+    try:
+        return create_or_update_review(
+            order_id=order_id,
+            rating=payload.rating,
+            taste_rating=payload.taste_rating,
+            visual_rating=payload.visual_rating,
+            delivery_rating=payload.delivery_rating,
+            tags=payload.tags,
+            comment=payload.comment,
+            is_anonymous=payload.is_anonymous,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/reviews")
+def api_list_reviews(filter_type: str = Query(default="all")) -> dict[str, Any]:
+    return list_reviews_with_ai_digest(filter_type=filter_type)
+
+
+@app.post("/api/reviews/{review_id}/reply")
+def api_reply_review(review_id: int, payload: ReplyReviewRequest) -> dict[str, Any]:
+    try:
+        return reply_to_review(review_id=review_id, reply_text=payload.reply_text)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

@@ -44,6 +44,16 @@ const state = {
   latestQuote: null,
   merchDateFilter: "today_todo", // today_todo | tomorrow | later | allergy | done
   expandedOrderIds: new Set(),
+  expandedReviewIds: new Set(),
+  reviewFilter: "all", // all | attention | positive
+  reviewOrder: null,
+  reviewDraft: {
+    rating: 5,
+    taste_rating: 5,
+    visual_rating: 5,
+    delivery_rating: 5,
+    tags: [],
+  },
   lastCreatedOrder: null,
   trackMode: "order_id",
   activeTrackParams: null,
@@ -76,6 +86,16 @@ const INSPIRE_TEXTS = {
 };
 
 const MY_ORDERS_STORAGE_KEY = "bakedesk_my_order_ids_v1";
+const PRECHAT_KEY_STORAGE = "bakedesk_prechat_thread_v1";
+const PRECHAT_NAME_STORAGE = "bakedesk_prechat_name_v1";
+const IMPROVE_TAGS_SET = new Set(["略偏甜腻", "奶油微化", "配饰移位", "写字一般", "配送偏慢", "水果偏酸", "胚体偏干"]);
+const REVIEW_MOOD_TEXT = {
+  5: "非常满意",
+  4: "比较满意",
+  3: "一般，有待改进",
+  2: "不太满意",
+  1: "很不满意",
+};
 
 function $(id) {
   return document.getElementById(id);
@@ -446,12 +466,105 @@ function renderCakeAddonsSvg() {
     : "";
 }
 
+function getOrCreatePreChatKey() {
+  try {
+    let key = localStorage.getItem(PRECHAT_KEY_STORAGE);
+    if (!key) {
+      key = `PRE-${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
+      localStorage.setItem(PRECHAT_KEY_STORAGE, key);
+    }
+    return key;
+  } catch {
+    return "PRE-LOCAL01";
+  }
+}
+
+function estimateVisualUnits(str) {
+  let u = 0;
+  for (const ch of str) {
+    u += ch.charCodeAt(0) > 127 ? 1 : 0.56;
+  }
+  return u;
+}
+
+function splitPlaqueTextTwoLines(text) {
+  const clean = text.trim();
+  if (estimateVisualUnits(clean) <= 7.2) {
+    return [clean];
+  }
+  // 优先按中间附近的标点/空格自然断行（如「岁岁常欢愉，万事皆胜意」）
+  const mid = clean.length / 2;
+  let bestIdx = -1;
+  let bestDist = 999;
+  for (let i = 1; i < clean.length - 1; i++) {
+    if ("，,· 、！!—-/|".includes(clean[i])) {
+      const dist = Math.abs(i - mid);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+  }
+  let line1 = "";
+  let line2 = "";
+  if (bestIdx > 0 && bestIdx <= 10 && clean.length - bestIdx - 1 <= 10) {
+    line1 = clean.slice(0, bestIdx).trim();
+    line2 = clean.slice(bestIdx + 1).trim();
+  } else {
+    const cut = Math.ceil(clean.length / 2);
+    line1 = clean.slice(0, cut).trim();
+    line2 = clean.slice(cut).trim();
+  }
+  const clipLine = (s) => {
+    let out = "";
+    let u = 0;
+    for (const ch of s) {
+      const w = ch.charCodeAt(0) > 127 ? 1 : 0.56;
+      if (u + w > 8.2) return `${out}…`;
+      out += ch;
+      u += w;
+    }
+    return out;
+  };
+  return [clipLine(line1), clipLine(line2)];
+}
+
 function updateCakePlaqueAndHeader() {
   const cardText = state.form.card_text.trim();
   const plaque = $("cakeCardPlaque");
+  const rect = $("cakeCardPlaqueRect");
+  const t1 = $("cakeCardTextSvg");
+  const t2 = $("cakeCardTextSvg2");
   if (cardText) {
     plaque.classList.remove("hidden");
-    $("cakeCardTextSvg").textContent = cardText.length > 12 ? `${cardText.slice(0, 11)}…` : cardText;
+    const lines = splitPlaqueTextTwoLines(cardText);
+    if (lines.length === 1) {
+      const u = estimateVisualUnits(lines[0]);
+      const w = Math.max(82, Math.min(138, Math.round(u * 12.2 + 22)));
+      rect.setAttribute("x", String(160 - w / 2));
+      rect.setAttribute("y", "211");
+      rect.setAttribute("width", String(w));
+      rect.setAttribute("height", "24");
+      t1.setAttribute("y", "226.5");
+      t1.setAttribute("font-size", "10");
+      t1.textContent = lines[0];
+      t2.classList.add("hidden");
+      t2.textContent = "";
+    } else {
+      const maxU = Math.max(estimateVisualUnits(lines[0]), estimateVisualUnits(lines[1]));
+      const w = Math.max(96, Math.min(142, Math.round(maxU * 10.6 + 24)));
+      rect.setAttribute("x", String(160 - w / 2));
+      rect.setAttribute("y", "204");
+      rect.setAttribute("width", String(w));
+      rect.setAttribute("height", "34");
+      t1.setAttribute("y", "218");
+      t1.setAttribute("font-size", "9");
+      t1.textContent = lines[0];
+      t2.classList.remove("hidden");
+      t2.setAttribute("y", "231");
+      t2.setAttribute("font-size", "9");
+      t2.textContent = lines[1];
+    }
   } else {
     plaque.classList.add("hidden");
   }
@@ -914,7 +1027,7 @@ async function refreshQuoteAndGuard() {
   const allergyText = state.form.allergies.trim();
   if (allergyText) {
     ribbonEl.classList.remove("hidden", "conflict");
-    ribbonEl.textContent = `🛡️ 忌口已锁定（商家端自动标红）：${allergyText}`;
+    ribbonEl.textContent = `🛡️ 已记录严格忌口：${allergyText}`;
   } else {
     ribbonEl.classList.add("hidden");
   }
@@ -1202,6 +1315,69 @@ async function trackCustomerOrder(paramsObj) {
             </div>`
           : "";
 
+        const msgsHtml = (o.messages || []).length
+          ? `<div class="chat-bubble-list" style="max-height:170px;">
+              ${o.messages
+                .map(
+                  (m) => `
+                <div class="chat-bubble ${m.sender_role}">
+                  <span class="chat-bubble-meta">${m.sender_role === "merchant" ? "👩‍🍳 店主" : `🙂 ${escapeHtml(m.customer_name)}`} · ${escapeHtml(m.created_at.slice(5, 16))}</span>
+                  <span>${escapeHtml(m.content)}</span>
+                </div>`
+                )
+                .join("")}
+            </div>`
+          : `<div class="muted-text" style="font-size:12px;">有配色调整、提前取货等定制沟通，可以直接在这里给店主留言。</div>`;
+
+        const orderChatHtml = `
+          <div class="order-chat-box">
+            <div class="order-chat-head">
+              <span>💬 订单定制留言（实时同步店主）</span>
+              <span class="muted-text" style="font-size:11px;">${(o.messages || []).length} 条记录</span>
+            </div>
+            ${msgsHtml}
+            <div class="chat-send-row">
+              <input type="text" class="text-input compact" data-order-msg-input="${escapeHtml(o.id)}" placeholder="给店主留言（如：蝴蝶结想换浅香槟色）" maxlength="200" />
+              <button type="button" class="secondary-cta" style="padding:7px 12px;font-size:12px;white-space:nowrap;" data-send-order-msg="${escapeHtml(o.id)}" data-cust-name="${escapeHtml(o.customer_name)}">发送</button>
+            </div>
+          </div>`;
+
+        let reviewSectionHtml = "";
+        if (o.status === "completed") {
+          if (o.review) {
+            const rv = o.review;
+            const starsStr = "★".repeat(rv.rating) + "☆".repeat(5 - rv.rating);
+            reviewSectionHtml = `
+              <div class="submitted-review-box">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <strong>⭐ 我的收货评价：<span style="color:#e99a1e;">${starsStr}</span>（${rv.rating}.0分）</strong>
+                  <button type="button" class="ghost-btn" style="padding:3px 9px;font-size:11.5px;" data-open-review="${escapeHtml(o.id)}">修改评价</button>
+                </div>
+                <div class="muted-text" style="font-size:11.5px;">口味 ${rv.taste_rating}★ · 颜值 ${rv.visual_rating}★ · 配送包装 ${rv.delivery_rating}★</div>
+                ${
+                  rv.tags?.length
+                    ? `<div>${rv.tags.map((t) => `<span class="review-tag-pill ${IMPROVE_TAGS_SET.has(t) ? "warn" : ""}">${escapeHtml(t)}</span>`).join("")}</div>`
+                    : ""
+                }
+                ${rv.comment ? `<div>${escapeHtml(rv.comment)}</div>` : ""}
+                ${
+                  rv.merchant_reply
+                    ? `<div class="merchant-reply-quote"><strong>👩‍🍳 店主回复：</strong>${escapeHtml(rv.merchant_reply)}</div>`
+                    : `<div class="muted-text" style="font-size:11.5px;">✨ 已由 AI 提炼改进建议同步给店主</div>`
+                }
+              </div>`;
+          } else {
+            reviewSectionHtml = `
+              <div class="review-cta-strip">
+                <div>
+                  <strong style="font-size:13px;color:var(--text);">🎂 蛋糕已送达完成，来打个分或提点建议吧</strong>
+                  <div class="muted-text" style="font-size:11.5px;">你的评价与改进意见会由 AI 提炼发给店主持续优化</div>
+                </div>
+                <button type="button" class="primary-cta" style="padding:8px 14px;font-size:12.5px;" data-open-review="${escapeHtml(o.id)}">⭐ 确认收货并评价</button>
+              </div>`;
+          }
+        }
+
         return `
           <div class="track-card">
             <div class="track-header">
@@ -1220,17 +1396,66 @@ async function trackCustomerOrder(paramsObj) {
               <span class="status-badge ${o.status}">${escapeHtml(o.status_label)}</span>
             </div>
             ${o.card_text ? `<div class="card-text-box" style="margin-top:10px;">✍️ 贺卡写字：「${escapeHtml(o.card_text)}」</div>` : ""}
-            ${o.allergies ? `<div class="allergy-banner" style="margin-top:8px;">🚨 忌口备注（已通知后厨）：${escapeHtml(o.allergies)}</div>` : ""}
+            ${o.allergies ? `<div class="allergy-banner" style="margin-top:8px;">🚨 严格忌口：${escapeHtml(o.allergies)}</div>` : ""}
+            ${o.notes ? `<div class="muted-text" style="margin-top:6px;font-size:12px;">📝 常规备注：${escapeHtml(o.notes)}</div>` : ""}
             ${refPhotoHtml}
             ${polaroidHtml}
             ${stepperHtml}
-            <div class="timeline-list">${timelineHtml}</div>
+            ${reviewSectionHtml}
+            ${orderChatHtml}
+            <div class="timeline-list" style="margin-top:14px;">${timelineHtml}</div>
           </div>`;
       })
       .join("");
 
     container.querySelectorAll("[data-open-lightbox]").forEach((el) => {
       el.addEventListener("click", () => openLightbox(el.dataset.openLightbox, el.dataset.caption));
+    });
+
+    container.querySelectorAll("[data-send-order-msg]").forEach((btn) => {
+      const sendHandler = async () => {
+        const oid = btn.dataset.sendOrderMsg;
+        const input = container.querySelector(`[data-order-msg-input="${oid}"]`);
+        const content = input?.value.trim() || "";
+        if (!content) {
+          showToast("请先输入留言内容", "warn");
+          return;
+        }
+        btn.disabled = true;
+        try {
+          await apiFetch("/api/messages", {
+            method: "POST",
+            body: JSON.stringify({
+              order_id: oid,
+              thread_key: oid,
+              customer_name: btn.dataset.custName || "顾客",
+              sender_role: "customer",
+              content,
+            }),
+          });
+          showToast("💬 留言已发送给店主！", "success");
+          await trackCustomerOrder(state.activeTrackParams);
+          await syncAllData(true);
+        } catch (err) {
+          showToast(err.message, "error");
+          btn.disabled = false;
+        }
+      };
+      btn.addEventListener("click", sendHandler);
+      const input = container.querySelector(`[data-order-msg-input="${btn.dataset.sendOrderMsg}"]`);
+      input?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          sendHandler();
+        }
+      });
+    });
+
+    container.querySelectorAll("[data-open-review]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const found = orders.find((x) => x.id === btn.dataset.openReview);
+        if (found) openReviewModal(found);
+      });
     });
   } catch (err) {
     container.innerHTML = `<div class="empty-state">查询失败：${escapeHtml(err.message)}</div>`;
@@ -1260,7 +1485,21 @@ function renderMerchantSummary() {
   $("kpiTomorrowCapBar").className = `progress-fill ${mc.load_level === "full" ? "danger" : mc.load_level === "tight" ? "warn" : ""}`;
   $("kpiTomorrowStatus").textContent = `${mc.load_label} · ${mc.human_slot_hint || ""}`;
 
-  $("kpiAllergyCount").textContent = String(s.pending_allergy_alerts);
+  // 顶部第 3 张 KPI 卡：评价与顾客反馈（替代冗余的待做高危忌口单）
+  const attCnt = Number(s.attention_reviews_count || 0);
+  const unreadMsg = Number(s.unread_messages_count || 0);
+  const avgStar = Number(s.avg_rating || 5.0).toFixed(1);
+  const fbScoreEl = $("kpiFeedbackScore");
+  fbScoreEl.textContent = `★${avgStar}`;
+  fbScoreEl.className = `kpi-value ${attCnt > 0 || unreadMsg > 0 ? "text-danger" : ""}`;
+
+  const fbParts = [];
+  if (attCnt > 0) fbParts.push(`⚠️ ${attCnt}条差评/改进`);
+  if (unreadMsg > 0) fbParts.push(`💬 ${unreadMsg}条未读留言`);
+  $("kpiFeedbackSub").textContent = fbParts.length
+    ? `${fbParts.join(" · ")} · 点击处理`
+    : `共 ${s.total_reviews || 0} 条评价 · 口碑稳定 ✓`;
+
   $("kpiShortageCount").textContent = String(s.critical_shortages);
   $("kpiRestockCost").textContent =
     s.critical_shortages > 0
@@ -1269,15 +1508,28 @@ function renderMerchantSummary() {
       ? `${s.low_stock_items} 项原料偏低，点击查看`
       : "冰箱原料药丸均为绿色充足 ✓";
 
+  const fbTotalAlert = attCnt + unreadMsg;
+  const fbBadge = $("fbTabBadge");
+  if (fbTotalAlert > 0) {
+    fbBadge.textContent = String(fbTotalAlert);
+    fbBadge.classList.remove("hidden");
+  } else {
+    fbBadge.classList.add("hidden");
+  }
+
   const badge = $("merchantAlertBadge");
   const invBadge = $("invTabBadge");
-  if (s.critical_shortages > 0) {
-    badge.textContent = String(s.critical_shortages);
+  const topAlerts = Number(s.critical_shortages || 0) + fbTotalAlert;
+  if (topAlerts > 0) {
+    badge.textContent = String(topAlerts);
     badge.classList.remove("hidden");
+  } else {
+    badge.classList.add("hidden");
+  }
+  if (s.critical_shortages > 0) {
     invBadge.textContent = String(s.critical_shortages);
     invBadge.classList.remove("hidden");
   } else {
-    badge.classList.add("hidden");
     invBadge.classList.add("hidden");
   }
 }
@@ -1319,6 +1571,11 @@ function renderSlimOrderCard(o) {
           ${
             o.finished_photo_url
               ? `<button type="button" class="ref-thumb-chip" style="background:#ebfaf1;color:#15794a;border-color:#bce5cd;" data-open-lightbox="${escapeHtml(o.finished_photo_url)}" data-caption="${escapeHtml(o.id)} 出炉成品实拍">📸 已拍成品</button>`
+              : ""
+          }
+          ${
+            o.unread_msg_count > 0
+              ? `<button type="button" class="ref-thumb-chip" style="background:#fdebe6;color:#c23b22;border-color:#f2b6a6;" data-goto-feedback="1">💬 ${o.unread_msg_count}条新留言</button>`
               : ""
           }
         </div>
@@ -1526,6 +1783,10 @@ async function loadMerchantOrders() {
 
     listEl.querySelectorAll("[data-open-lightbox]").forEach((el) => {
       el.addEventListener("click", () => openLightbox(el.dataset.openLightbox, el.dataset.caption));
+    });
+
+    listEl.querySelectorAll("[data-goto-feedback]").forEach((el) => {
+      el.addEventListener("click", () => switchMerchTab("feedback"));
     });
 
     listEl.querySelectorAll("[data-cancel-id]").forEach((btn) => {
@@ -2047,6 +2308,344 @@ function generateAtelierDemoPhoto(order) {
   return canvas.toDataURL("image/jpeg", 0.88);
 }
 
+// ---------------- 顾客售前留言、收货评价弹窗 & 商家「💬 留言与评价」工作台 ----------------
+async function loadPreChatMessages() {
+  const key = getOrCreatePreChatKey();
+  const listEl = $("preChatMsgList");
+  try {
+    const msgs = await apiFetch(`/api/messages/thread?thread_key=${encodeURIComponent(key)}&mark_read_for=customer`);
+    if (!msgs.length) {
+      listEl.innerHTML = `<div class="muted-text" style="font-size:12px;text-align:center;padding:16px 6px;">还没有留言记录，点下方快捷问题或直接输入发送给店主～</div>`;
+      return;
+    }
+    listEl.innerHTML = msgs
+      .map(
+        (m) => `
+        <div class="chat-bubble ${m.sender_role}">
+          <span class="chat-bubble-meta">${m.sender_role === "merchant" ? "👩‍🍳 店主回复" : `🙂 ${escapeHtml(m.customer_name)}`} · ${escapeHtml(m.created_at.slice(5, 16))}</span>
+          <span>${escapeHtml(m.content)}</span>
+        </div>`
+      )
+      .join("");
+    listEl.scrollTop = listEl.scrollHeight;
+  } catch (err) {
+    listEl.innerHTML = `<div class="muted-text">加载失败：${escapeHtml(err.message)}</div>`;
+  }
+}
+
+async function openPreChatModal() {
+  try {
+    const savedName = localStorage.getItem(PRECHAT_NAME_STORAGE) || $("inputCustomerName")?.value.trim() || "";
+    if (savedName && !$("inputPreChatName").value.trim()) {
+      $("inputPreChatName").value = savedName;
+    }
+  } catch {
+    // 忽略
+  }
+  $("preChatModal").classList.remove("hidden");
+  await loadPreChatMessages();
+  setTimeout(() => $("inputPreChatText").focus(), 40);
+}
+
+async function sendPreChatMessage() {
+  const content = $("inputPreChatText").value.trim();
+  if (!content) {
+    showToast("请先输入想咨询的问题", "warn");
+    return;
+  }
+  const cname = $("inputPreChatName").value.trim() || $("inputCustomerName")?.value.trim() || "匿名咨询顾客";
+  try {
+    localStorage.setItem(PRECHAT_NAME_STORAGE, cname);
+  } catch {
+    // 忽略
+  }
+  const btn = $("btnSendPreChat");
+  btn.disabled = true;
+  try {
+    await apiFetch("/api/messages", {
+      method: "POST",
+      body: JSON.stringify({
+        thread_key: getOrCreatePreChatKey(),
+        order_id: "",
+        customer_name: cname,
+        sender_role: "customer",
+        content,
+      }),
+    });
+    $("inputPreChatText").value = "";
+    showToast("💬 留言已发给店主，回复后会同步显示在这里！", "success");
+    await loadPreChatMessages();
+    await syncAllData(true);
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderReviewStarPickers() {
+  const groups = [
+    { id: "revStarOverall", key: "rating" },
+    { id: "revStarTaste", key: "taste_rating" },
+    { id: "revStarVisual", key: "visual_rating" },
+    { id: "revStarDelivery", key: "delivery_rating" },
+  ];
+  groups.forEach(({ id, key }) => {
+    const wrap = $(id);
+    const cur = state.reviewDraft[key] || 5;
+    wrap.innerHTML = [1, 2, 3, 4, 5]
+      .map(
+        (n) =>
+          `<button type="button" class="star-btn ${n <= cur ? "lit" : ""}" data-star-val="${n}" aria-label="${n}星">★</button>`
+      )
+      .join("");
+    wrap.querySelectorAll("[data-star-val]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.reviewDraft[key] = Number(btn.dataset.starVal);
+        renderReviewStarPickers();
+      });
+    });
+  });
+  $("revMoodLabel").textContent = REVIEW_MOOD_TEXT[state.reviewDraft.rating] || "非常满意";
+}
+
+function syncReviewTagStyles() {
+  const selected = new Set(state.reviewDraft.tags);
+  document.querySelectorAll("#reviewTagGroup [data-rev-tag]").forEach((btn) => {
+    btn.classList.toggle("active-chip", selected.has(btn.dataset.revTag));
+  });
+}
+
+function openReviewModal(order) {
+  state.reviewOrder = order;
+  const existing = order.review;
+  state.reviewDraft = {
+    rating: existing?.rating || 5,
+    taste_rating: existing?.taste_rating || 5,
+    visual_rating: existing?.visual_rating || 5,
+    delivery_rating: existing?.delivery_rating || 5,
+    tags: existing?.tags ? [...existing.tags] : [],
+  };
+  $("reviewModalTitle").textContent = existing ? "⭐ 修改收货评价" : "⭐ 确认收货并评价";
+  $("reviewModalSub").textContent = `${order.id} · ${order.size_inch}寸 ${order.flavor_name}（评价提交后 AI 将自动提炼建议同步店主）`;
+  $("inputReviewComment").value = existing?.comment || "";
+  $("chkReviewAnon").checked = Boolean(existing?.is_anonymous);
+  renderReviewStarPickers();
+  syncReviewTagStyles();
+  $("reviewModal").classList.remove("hidden");
+}
+
+async function loadMerchantFeedback() {
+  const msgListEl = $("merchMessagesList");
+  const digestEl = $("aiShopDigestBox");
+  const revListEl = $("merchReviewsList");
+  try {
+    const [threads, reviewBundle] = await Promise.all([
+      apiFetch("/api/merchant/messages"),
+      apiFetch(`/api/reviews?filter_type=${encodeURIComponent(state.reviewFilter)}`),
+    ]);
+
+    const unreadTotal = threads.reduce((acc, t) => acc + Number(t.unread_count || 0), 0);
+    $("merchMsgUnreadHint").textContent = unreadTotal > 0 ? `${unreadTotal} 条待回复新留言` : "全部已回复 ✓";
+
+    if (!threads.length) {
+      msgListEl.innerHTML = `<div class="empty-state" style="padding:18px;">暂无顾客留言</div>`;
+    } else {
+      msgListEl.innerHTML = threads
+        .map(
+          (t) => `
+          <div class="msg-thread-card ${t.unread_count > 0 ? "unread" : ""}">
+            <div class="msg-thread-head">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <strong>${escapeHtml(t.customer_name)}</strong>
+                <span class="hint-pill">${t.thread_type === "order" ? `📦 ${escapeHtml(t.order_id)}` : "💬 售前咨询"}</span>
+                ${t.unread_count > 0 ? `<span class="unread-pill">${t.unread_count} 条新留言</span>` : ""}
+              </div>
+              <span class="muted-text" style="font-size:11px;">${escapeHtml(t.last_time.slice(5, 16))}</span>
+            </div>
+            <div class="muted-text" style="font-size:11.5px;">${escapeHtml(t.order_summary)}</div>
+            <div class="chat-bubble-list" style="max-height:165px;">
+              ${t.messages
+                .slice(-6)
+                .map(
+                  (m) => `
+                <div class="chat-bubble ${m.sender_role}">
+                  <span class="chat-bubble-meta">${m.sender_role === "merchant" ? "👩‍🍳 我（店主）" : `🙂 ${escapeHtml(m.customer_name)}`} · ${escapeHtml(m.created_at.slice(5, 16))}</span>
+                  <span>${escapeHtml(m.content)}</span>
+                </div>`
+                )
+                .join("")}
+            </div>
+            <div class="chat-send-row" style="margin-top:2px;">
+              <input type="text" class="text-input compact" data-merch-reply-input="${escapeHtml(t.thread_key)}" placeholder="回复 ${escapeHtml(t.customer_name)}..." maxlength="200" />
+              <button type="button" class="primary-cta" style="padding:7px 12px;font-size:12px;white-space:nowrap;"
+                data-merch-reply-btn="${escapeHtml(t.thread_key)}" data-order-id="${escapeHtml(t.order_id || "")}" data-cust-name="${escapeHtml(t.customer_name)}">回复</button>
+            </div>
+          </div>`
+        )
+        .join("");
+
+      msgListEl.querySelectorAll("[data-merch-reply-btn]").forEach((btn) => {
+        const doReply = async () => {
+          const tkey = btn.dataset.merchReplyBtn;
+          const input = msgListEl.querySelector(`[data-merch-reply-input="${tkey}"]`);
+          const content = input?.value.trim() || "";
+          if (!content) {
+            showToast("请输入回复内容", "warn");
+            return;
+          }
+          btn.disabled = true;
+          try {
+            await apiFetch("/api/messages", {
+              method: "POST",
+              body: JSON.stringify({
+                thread_key: tkey,
+                order_id: btn.dataset.orderId || "",
+                customer_name: btn.dataset.custName || "顾客",
+                sender_role: "merchant",
+                content,
+              }),
+            });
+            showToast("已回复顾客，消息已同步至顾客端！", "success");
+            await syncAllData(true);
+          } catch (err) {
+            showToast(err.message, "error");
+            btn.disabled = false;
+          }
+        };
+        btn.addEventListener("click", doReply);
+        const inp = msgListEl.querySelector(`[data-merch-reply-input="${btn.dataset.merchReplyBtn}"]`);
+        inp?.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            doReply();
+          }
+        });
+      });
+    }
+
+    // AI 全店经营改进总结
+    const dg = reviewBundle.ai_shop_digest;
+    const stats = reviewBundle.stats;
+    digestEl.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <strong>✨ AI 近期口碑与改进汇总</strong>
+        <span class="hint-pill">均分 ★${stats.avg_rating} · 需关注 ${stats.attention_count} 条</span>
+      </div>
+      <div style="margin-top:4px;color:var(--text);">${escapeHtml(dg.headline)}</div>
+      <ul>${(dg.top_actions || []).map((a) => `<li>${escapeHtml(a)}</li>`).join("")}</ul>
+      ${
+        dg.praise_highlights?.length
+          ? `<div style="margin-top:6px;font-size:12px;color:#216343;">👍 顾客高频好评点：${dg.praise_highlights
+              .map((h) => `<span class="review-tag-pill">${escapeHtml(h)}</span>`)
+              .join("")}</div>`
+          : ""
+      }
+    `;
+
+    // 顾客评价卡片墙（AI 提炼建议置顶 + 可展开原评价 + 一键回评）
+    const reviews = reviewBundle.reviews || [];
+    if (!reviews.length) {
+      revListEl.innerHTML = `<div class="empty-state" style="padding:18px;">当前筛选下暂无评价记录</div>`;
+      return;
+    }
+
+    revListEl.innerHTML = reviews
+      .map((rv) => {
+        const stars = "★".repeat(rv.rating) + "☆".repeat(5 - rv.rating);
+        const isOpen = state.expandedReviewIds.has(rv.id);
+        const badgeText =
+          rv.sentiment === "negative"
+            ? "🚨 差评预警"
+            : rv.needs_attention
+            ? "⚠️ 需改进关注"
+            : "✓ 好评口碑";
+        return `
+          <article class="review-wall-card ${rv.needs_attention ? "attention" : ""}">
+            <div class="review-card-head">
+              <div>
+                <strong>${escapeHtml(rv.display_name)}</strong>
+                <span class="muted-text" style="font-size:11.5px;margin-left:6px;">${escapeHtml(rv.cake_summary)}</span>
+                <div class="muted-text" style="font-size:11px;">单号 ${escapeHtml(rv.order_id)} · ${escapeHtml(rv.created_at.slice(0, 16))}</div>
+              </div>
+              <div style="text-align:right;">
+                <div style="color:#e99a1e;font-size:14px;letter-spacing:1px;">${stars}</div>
+                <span class="opt-tag ${rv.needs_attention ? "nut" : ""}">${badgeText}</span>
+              </div>
+            </div>
+
+            <div class="ai-review-box ${rv.needs_attention ? "attention" : ""}">
+              <strong>✨ AI 提炼建议：</strong>${escapeHtml(rv.ai_summary)}
+              <ul>${(rv.ai_actions || []).map((a) => `<li>${escapeHtml(a)}</li>`).join("")}</ul>
+            </div>
+
+            <div>
+              <button type="button" class="expand-toggle-btn" data-toggle-orig-rev="${rv.id}">
+                ${isOpen ? "收起顾客原评价 ▴" : "查看顾客原评价与细分打分 ▾"}
+              </button>
+            </div>
+
+            <div class="orig-review-drawer ${isOpen ? "" : "hidden"}">
+              <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:4px;">
+                口味 ${rv.taste_rating}★ · 颜值还原 ${rv.visual_rating}★ · 配送包装 ${rv.delivery_rating}★
+              </div>
+              ${
+                rv.tags?.length
+                  ? `<div style="margin-bottom:4px;">${rv.tags.map((t) => `<span class="review-tag-pill ${IMPROVE_TAGS_SET.has(t) ? "warn" : ""}">${escapeHtml(t)}</span>`).join("")}</div>`
+                  : ""
+              }
+              <div><strong>顾客原话：</strong>${escapeHtml(rv.comment || "（未填写文字内容）")}</div>
+            </div>
+
+            ${
+              rv.merchant_reply
+                ? `<div class="merchant-reply-quote"><strong>👩‍🍳 我已回复：</strong>${escapeHtml(rv.merchant_reply)}</div>`
+                : `<div class="chat-send-row" style="margin-top:2px;">
+                    <input type="text" class="text-input compact" data-rev-reply-input="${rv.id}" placeholder="${rv.needs_attention ? "回复致歉并说明改进措施..." : "回复感谢顾客好评..."}" maxlength="200" />
+                    <button type="button" class="secondary-cta" style="padding:6px 11px;font-size:12px;white-space:nowrap;" data-rev-reply-btn="${rv.id}">回评</button>
+                  </div>`
+            }
+          </article>`;
+      })
+      .join("");
+
+    revListEl.querySelectorAll("[data-toggle-orig-rev]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const rid = Number(btn.dataset.toggleOrigRev);
+        if (state.expandedReviewIds.has(rid)) state.expandedReviewIds.delete(rid);
+        else state.expandedReviewIds.add(rid);
+        loadMerchantFeedback();
+      });
+    });
+
+    revListEl.querySelectorAll("[data-rev-reply-btn]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const rid = Number(btn.dataset.revReplyBtn);
+        const inp = revListEl.querySelector(`[data-rev-reply-input="${rid}"]`);
+        const text = inp?.value.trim() || "";
+        if (!text) {
+          showToast("请先填写回复内容", "warn");
+          return;
+        }
+        btn.disabled = true;
+        try {
+          await apiFetch(`/api/reviews/${rid}/reply`, {
+            method: "POST",
+            body: JSON.stringify({ reply_text: text }),
+          });
+          showToast("回评已发布并同步到顾客进度页！", "success");
+          await syncAllData(true);
+        } catch (err) {
+          showToast(err.message, "error");
+          btn.disabled = false;
+        }
+      });
+    });
+  } catch (err) {
+    msgListEl.innerHTML = `<div class="empty-state">加载失败：${escapeHtml(err.message)}</div>`;
+  }
+}
+
 // ---------------- 视角切换与全局数据同步 ----------------
 function switchRole(role) {
   state.role = role;
@@ -2058,6 +2657,7 @@ function switchRole(role) {
     closeCakePreviewModal();
     loadMerchantOrders();
     loadMerchantInventory();
+    if (state.merchTab === "feedback") loadMerchantFeedback();
     if (state.merchTab === "brief") loadMerchantBrief();
   }
 }
@@ -2083,12 +2683,15 @@ function switchMerchTab(tab) {
   state.merchTab = tab;
   $("tabMerchOrders").classList.toggle("active", tab === "orders");
   $("tabMerchInventory").classList.toggle("active", tab === "inventory");
+  $("tabMerchFeedback").classList.toggle("active", tab === "feedback");
   $("tabMerchBrief").classList.toggle("active", tab === "brief");
   $("merchPanelOrders").classList.toggle("active", tab === "orders");
   $("merchPanelInventory").classList.toggle("active", tab === "inventory");
+  $("merchPanelFeedback").classList.toggle("active", tab === "feedback");
   $("merchPanelBrief").classList.toggle("active", tab === "brief");
   if (tab === "orders") loadMerchantOrders();
   if (tab === "inventory") loadMerchantInventory();
+  if (tab === "feedback") loadMerchantFeedback();
   if (tab === "brief") loadMerchantBrief();
 }
 
@@ -2109,6 +2712,7 @@ async function syncAllData(silent = false) {
     if (state.role === "merchant") {
       if (state.merchTab === "orders") await loadMerchantOrders();
       if (state.merchTab === "inventory") await loadMerchantInventory();
+      if (state.merchTab === "feedback") await loadMerchantFeedback();
       if (state.merchTab === "brief") await loadMerchantBrief();
     } else if (state.custTab === "track") {
       renderMyLocalOrdersBar();
@@ -2248,6 +2852,13 @@ async function bootstrap() {
     });
   }
 
+  function syncNoteChipStyles() {
+    const curVal = $("inputNotes").value.trim();
+    document.querySelectorAll("[data-add-note]").forEach((chip) => {
+      chip.classList.toggle("active-chip", curVal.includes(chip.dataset.addNote));
+    });
+  }
+
   function resetCustomerFormToBlank() {
     closeCakePreviewModal();
     state.form = {
@@ -2293,6 +2904,7 @@ async function bootstrap() {
     $("btnPeekFilling").classList.remove("peeking");
     $("btnPeekFilling").textContent = "🔪 切面";
     syncAllergyChipStyles();
+    syncNoteChipStyles();
     syncCakePreviewSvg();
     renderCatalogOptions();
     switchDiySection("presets");
@@ -2315,6 +2927,22 @@ async function bootstrap() {
       refreshQuoteAndGuard();
     });
   });
+
+  document.querySelectorAll("[data-add-note]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tag = btn.dataset.addNote;
+      const parts = $("inputNotes")
+        .value.split(/[，,、；;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const idx = parts.indexOf(tag);
+      if (idx >= 0) parts.splice(idx, 1);
+      else parts.push(tag);
+      $("inputNotes").value = parts.join("，");
+      syncNoteChipStyles();
+    });
+  });
+  $("inputNotes").addEventListener("input", syncNoteChipStyles);
 
   $("inputCardText").addEventListener("input", (e) => {
     state.form.card_text = e.target.value;
@@ -2393,17 +3021,81 @@ async function bootstrap() {
     }
   });
 
-  // 商家端 KPI 跳转与 Tab
-  $("kpiAllergyCard").addEventListener("click", () => {
-    switchMerchTab("orders");
-    state.merchDateFilter = "allergy";
-    document.querySelectorAll("#merchDateFilters .filter-chip").forEach((c) => c.classList.toggle("active", c.dataset.dateFilter === "allergy"));
-    loadMerchantOrders();
+  // 顾客售前留言弹窗事件
+  $("btnOpenPreChat").addEventListener("click", openPreChatModal);
+  $("btnClosePreChat").addEventListener("click", () => $("preChatModal").classList.add("hidden"));
+  $("btnSendPreChat").addEventListener("click", sendPreChatMessage);
+  $("inputPreChatText").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      sendPreChatMessage();
+    }
   });
+  document.querySelectorAll("[data-prechat-quick]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $("inputPreChatText").value = btn.dataset.prechatQuick;
+      $("inputPreChatText").focus();
+    });
+  });
+
+  // 顾客收货后评价弹窗事件
+  $("btnCloseReviewModal").addEventListener("click", () => $("reviewModal").classList.add("hidden"));
+  $("btnCancelReview").addEventListener("click", () => $("reviewModal").classList.add("hidden"));
+  document.querySelectorAll("#reviewTagGroup [data-rev-tag]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tag = btn.dataset.revTag;
+      const idx = state.reviewDraft.tags.indexOf(tag);
+      if (idx >= 0) state.reviewDraft.tags.splice(idx, 1);
+      else state.reviewDraft.tags.push(tag);
+      syncReviewTagStyles();
+    });
+  });
+  $("btnSubmitReview").addEventListener("click", async () => {
+    if (!state.reviewOrder) return;
+    const btn = $("btnSubmitReview");
+    btn.disabled = true;
+    btn.textContent = "提交并 AI 提炼中...";
+    try {
+      await apiFetch(`/api/orders/${state.reviewOrder.id}/review`, {
+        method: "POST",
+        body: JSON.stringify({
+          rating: state.reviewDraft.rating,
+          taste_rating: state.reviewDraft.taste_rating,
+          visual_rating: state.reviewDraft.visual_rating,
+          delivery_rating: state.reviewDraft.delivery_rating,
+          tags: state.reviewDraft.tags,
+          comment: $("inputReviewComment").value.trim(),
+          is_anonymous: $("chkReviewAnon").checked,
+        }),
+      });
+      $("reviewModal").classList.add("hidden");
+      showToast("⭐ 感谢评价！AI 已提炼改进建议并同步给店主 ✨", "success");
+      if (state.activeTrackParams) await trackCustomerOrder(state.activeTrackParams);
+      await syncAllData(true);
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "提交评价";
+    }
+  });
+
+  // 商家端 KPI 跳转与 Tab
+  $("kpiFeedbackCard").addEventListener("click", () => switchMerchTab("feedback"));
   $("kpiShortageCard").addEventListener("click", () => switchMerchTab("inventory"));
   $("tabMerchOrders").addEventListener("click", () => switchMerchTab("orders"));
   $("tabMerchInventory").addEventListener("click", () => switchMerchTab("inventory"));
+  $("tabMerchFeedback").addEventListener("click", () => switchMerchTab("feedback"));
   $("tabMerchBrief").addEventListener("click", () => switchMerchTab("brief"));
+
+  $("reviewFilterTabs").querySelectorAll("[data-rfilter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.reviewFilter = btn.dataset.rfilter;
+      $("reviewFilterTabs").querySelectorAll("[data-rfilter]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      loadMerchantFeedback();
+    });
+  });
 
   document.querySelectorAll("#merchDateFilters .filter-chip").forEach((btn) => {
     btn.addEventListener("click", () => {

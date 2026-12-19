@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>焙单助手 BakeDesk · 校园私房定制蛋糕点单与排单台账</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎂</text></svg>" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261219v6" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261219v7" />
 </head>
 <body>
   <!-- 顶部导航栏：品牌 + 双视角一键切换 + 实时同步 -->
@@ -57,9 +57,12 @@
               <button id="tabCustOrder" class="sub-tab active" data-cust-tab="order">✨ DIY 定制下单</button>
               <button id="tabCustTrack" class="sub-tab" data-cust-tab="track">📦 我的进度</button>
             </div>
-            <!-- 手机端保留纯净「🎂 看蛋糕」主动预览按钮（已移除自动弹窗动效干扰） -->
-            <div class="mobile-stage-controls">
-              <button type="button" id="btnOpenMobileStage" class="mini-cake-fab" title="随时打开查看当前蛋糕搭配预览">🎂 看蛋糕</button>
+            <div class="banner-right-actions">
+              <button type="button" id="btnOpenPreChat" class="chat-entry-btn" title="有定制细节想提前沟通？直接给店主留言">💬 问店主</button>
+              <!-- 手机端保留纯净「🎂 看蛋糕」主动预览按钮 -->
+              <div class="mobile-stage-controls">
+                <button type="button" id="btnOpenMobileStage" class="mini-cake-fab" title="随时打开查看当前蛋糕搭配预览">🎂 看蛋糕</button>
+              </div>
             </div>
           </div>
         </div>
@@ -194,10 +197,11 @@
                       <!-- 丝绒蝴蝶结飘带装饰层 -->
                       <g id="addonRibbonLayer" class="addon-layer"></g>
 
-                      <!-- 正前方实时巧克力写字贺卡牌 -->
+                      <!-- 正前方实时巧克力写字贺卡牌（自适应板宽 + 长句自动双行防溢出） -->
                       <g id="cakeCardPlaque" class="cake-card-plaque hidden">
-                        <rect x="108" y="212" width="104" height="23" rx="7" fill="#5A3320" stroke="#F4D39E" stroke-width="1.5" />
-                        <text id="cakeCardTextSvg" x="160" y="227" text-anchor="middle" fill="#FFF4DE" font-size="10.5" font-weight="600"></text>
+                        <rect id="cakeCardPlaqueRect" x="104" y="210" width="112" height="24" rx="7" fill="#5A3320" stroke="#F4D39E" stroke-width="1.5" />
+                        <text id="cakeCardTextSvg" x="160" y="226" text-anchor="middle" fill="#FFF4DE" font-size="10" font-weight="600"></text>
+                        <text id="cakeCardTextSvg2" x="160" y="236" text-anchor="middle" fill="#FFF4DE" font-size="9" font-weight="600" class="hidden"></text>
                       </g>
                     </g>
                   </svg>
@@ -237,7 +241,7 @@
               <nav class="diy-sidebar-nav" id="diySidebarNav" aria-label="定制分类导航">
                 <button type="button" class="side-nav-btn active" data-diy-sec="presets">
                   <span class="side-ico">✦</span>
-                  <span class="side-txt">主理人搭</span>
+                  <span class="side-txt">主理人搭配</span>
                   <span class="side-meta" id="navMetaPresets">6款</span>
                 </button>
                 <button type="button" class="side-nav-btn" data-diy-sec="base">
@@ -391,14 +395,28 @@
                     </div>
 
                     <div class="sub-field-group">
-                      <label class="field-label" for="inputAllergies">忌口 / 过敏原标注（再点可取消，商家端自动标红）</label>
-                      <input id="inputAllergies" type="text" class="text-input" placeholder="无特殊忌口可留空；如有过敏务必注明" maxlength="60" />
+                      <label class="field-label" for="inputAllergies">过敏原 / 严格忌口（选填，点选可切换）</label>
+                      <input id="inputAllergies" type="text" class="text-input" placeholder="如：坚果过敏、不要芒果、不吃肉松（无严格忌口可留空）" maxlength="60" />
                       <div class="quick-chips">
-                        <button type="button" class="chip-btn" data-add-allergy="少糖">少糖</button>
-                        <button type="button" class="chip-btn" data-add-allergy="少奶油">少奶油</button>
-                        <button type="button" class="chip-btn danger-chip" data-add-allergy="坚果过敏">⚠️ 坚果过敏</button>
-                        <button type="button" class="chip-btn danger-chip" data-add-allergy="不要芒果">⚠️ 不要芒果</button>
-                        <button type="button" class="chip-btn" data-add-allergy="不放酒精">不放酒精</button>
+                        <button type="button" class="chip-btn danger-chip" data-add-allergy="坚果过敏">坚果过敏</button>
+                        <button type="button" class="chip-btn danger-chip" data-add-allergy="不要芒果">不要芒果</button>
+                        <button type="button" class="chip-btn danger-chip" data-add-allergy="不要草莓">不要草莓</button>
+                        <button type="button" class="chip-btn" data-add-allergy="不吃榴莲">不吃榴莲</button>
+                        <button type="button" class="chip-btn" data-add-allergy="不吃肉松">不吃肉松</button>
+                        <button type="button" class="chip-btn" data-add-allergy="不含酒精">不含酒精</button>
+                      </div>
+                    </div>
+
+                    <div class="sub-field-group">
+                      <label class="field-label" for="inputNotes">常规备注（口味偏好与造型说明）</label>
+                      <input id="inputNotes" type="text" class="text-input" placeholder="如：少糖、少奶油、多带两套餐具、蝴蝶结放右侧" maxlength="120" />
+                      <div class="quick-chips">
+                        <button type="button" class="chip-btn" data-add-note="少糖">少糖</button>
+                        <button type="button" class="chip-btn" data-add-note="少奶油">少奶油</button>
+                        <button type="button" class="chip-btn" data-add-note="不要太冰">不要太冰</button>
+                        <button type="button" class="chip-btn" data-add-note="抹面简约点">抹面简约点</button>
+                        <button type="button" class="chip-btn" data-add-note="多带两套餐具">多带两套餐具</button>
+                        <button type="button" class="chip-btn" data-add-note="参考网图配色">参考网图配色</button>
                       </div>
                     </div>
 
@@ -422,11 +440,6 @@
                           </div>
                         </div>
                       </div>
-                    </div>
-
-                    <div class="sub-field-group">
-                      <label class="field-label" for="inputNotes">造型 / 还原度说明</label>
-                      <input id="inputNotes" type="text" class="text-input" placeholder="如：参考网图配色即可 / 希望蝴蝶结放右侧" maxlength="100" />
                     </div>
 
                     <div class="sec-next-row">
@@ -560,10 +573,10 @@
           <div class="progress-bar"><div class="progress-fill" id="kpiTomorrowCapBar" style="width:0%"></div></div>
           <div class="kpi-sub" id="kpiTomorrowStatus">加载中...</div>
         </div>
-        <div class="kpi-card clickable" id="kpiAllergyCard" title="点击快速筛选所有高危忌口单">
-          <div class="kpi-label">待做高危忌口单</div>
-          <div class="kpi-value text-danger" id="kpiAllergyCount">0</div>
-          <div class="kpi-sub">含过敏原/特殊忌口，点击直达筛选</div>
+        <div class="kpi-card clickable" id="kpiFeedbackCard" title="点击直达留言沟通与 AI 评价改进预警">
+          <div class="kpi-label">评价与顾客反馈</div>
+          <div class="kpi-value" id="kpiFeedbackScore">★5.0</div>
+          <div class="kpi-sub" id="kpiFeedbackSub">暂无差评与未读留言</div>
         </div>
         <div class="kpi-card clickable" id="kpiShortageCard" title="点击直达原料补货预警">
           <div class="kpi-label">急需补货原料</div>
@@ -575,12 +588,16 @@
       <!-- 商家功能 Tab -->
       <div class="merchant-tabs-bar">
         <div class="sub-tabs" role="tablist">
-          <button id="tabMerchOrders" class="sub-tab active" data-merch-tab="orders">📋 排单与状态推进</button>
+          <button id="tabMerchOrders" class="sub-tab active" data-merch-tab="orders">📋 排单推进</button>
           <button id="tabMerchInventory" class="sub-tab" data-merch-tab="inventory">
-            📦 存货与自动补料预警
+            📦 库存与补料
             <span id="invTabBadge" class="badge-pill hidden">0</span>
           </button>
-          <button id="tabMerchBrief" class="sub-tab" data-merch-tab="brief">🗓️ 每日排程与备料简报</button>
+          <button id="tabMerchFeedback" class="sub-tab" data-merch-tab="feedback">
+            💬 留言与评价
+            <span id="fbTabBadge" class="badge-pill hidden">0</span>
+          </button>
+          <button id="tabMerchBrief" class="sub-tab" data-merch-tab="brief">🗓️ 每日简报</button>
         </div>
         <button type="button" id="btnResetDemo" class="ghost-btn" title="恢复为初始 30 天演示数据">
           ↺ 重置演示数据
@@ -668,7 +685,35 @@
         </div>
       </div>
 
-      <!-- 商家子页 3：每日排程与备料简报 -->
+      <!-- 商家子页 3：顾客定制留言（类客服）+ AI 评价改进建议与原评价墙 -->
+      <div id="merchPanelFeedback" class="merch-panel">
+        <div class="feedback-section-card">
+          <div class="form-card-head">
+            <h3>💬 顾客定制留言（售前咨询 & 单内沟通）</h3>
+            <span class="hint-pill" id="merchMsgUnreadHint">实时双向同步</span>
+          </div>
+          <div id="merchMessagesList" class="msg-threads-list">
+            <div class="skeleton-row">正在加载顾客留言...</div>
+          </div>
+        </div>
+
+        <div class="feedback-section-card">
+          <div class="form-card-head">
+            <h3>✨ AI 评价提炼建议 & 顾客原评价</h3>
+            <div class="filling-cat-tabs" id="reviewFilterTabs">
+              <button type="button" class="cat-pill active" data-rfilter="all">全部评价</button>
+              <button type="button" class="cat-pill" data-rfilter="attention">⚠️ 差评与改进</button>
+              <button type="button" class="cat-pill" data-rfilter="positive">已好评</button>
+            </div>
+          </div>
+          <div id="aiShopDigestBox" class="ai-digest-banner">正在汇总 AI 经营改进建议...</div>
+          <div id="merchReviewsList" class="reviews-wall-list">
+            <div class="skeleton-row">正在加载顾客评价...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 商家子页 4：每日排程与备料简报 -->
       <div id="merchPanelBrief" class="merch-panel">
         <div class="brief-controls">
           <label for="inputBriefDate" class="field-label inline">选择简报日期：</label>
@@ -752,6 +797,92 @@
     </div>
   </div>
 
+  <!-- 顾客售前/定制留言弹窗（类客服，本机独立会话隔离，同步商家端） -->
+  <div id="preChatModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card left-align chat-modal-card">
+      <div class="form-card-head" style="margin-bottom:8px;">
+        <h3>💬 联系店主 · 定制咨询</h3>
+        <button type="button" id="btnClosePreChat" class="ghost-btn" style="padding:4px 10px;font-size:12px;">关闭</button>
+      </div>
+      <p class="muted-text" style="font-size:12px;margin-bottom:10px;">下单前想确认手绘造型、取货时间或改配料，直接留言给店主，回复会实时同步在这里。</p>
+      <div class="sub-field-group" style="margin-top:0;margin-bottom:8px;">
+        <input id="inputPreChatName" type="text" class="text-input compact" placeholder="你的称呼（如：小栀 / 陈同学）" maxlength="20" />
+      </div>
+      <div id="preChatMsgList" class="chat-bubble-list"></div>
+      <div class="quick-chips" style="margin-top:8px;">
+        <button type="button" class="chip-btn" data-prechat-quick="请问 6 寸能照着网图手绘小动物吗？">能手绘网图吗？</button>
+        <button type="button" class="chip-btn" data-prechat-quick="明天最早几点可以到工作室自提呀？">最早几点自提？</button>
+        <button type="button" class="chip-btn" data-prechat-quick="3公里内专送需要提前多久约呢？">配送提前多久约？</button>
+      </div>
+      <div class="chat-send-row">
+        <input id="inputPreChatText" type="text" class="text-input" placeholder="输入想跟店主沟通的定制细节..." maxlength="200" />
+        <button type="button" id="btnSendPreChat" class="primary-cta" style="padding:9px 14px;white-space:nowrap;">发送</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 顾客收货后「淘宝/美团式评价」弹窗（提交后 AI 自动提炼改进建议发给商家） -->
+  <div id="reviewModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card left-align review-modal-card">
+      <div class="form-card-head" style="margin-bottom:6px;">
+        <h3 id="reviewModalTitle">⭐ 确认收货并评价</h3>
+        <button type="button" id="btnCloseReviewModal" class="ghost-btn" style="padding:4px 10px;font-size:12px;">取消</button>
+      </div>
+      <p id="reviewModalSub" class="muted-text" style="font-size:12px;margin-bottom:12px;">你的真实反馈与改进意见将由 AI 提炼后发给店主，帮助小店越做越好。</p>
+
+      <div class="review-star-hero">
+        <span class="field-label" style="margin:0;">综合满意度</span>
+        <div id="revStarOverall" class="star-picker big" data-star-group="rating"></div>
+        <span id="revMoodLabel" class="mood-tag">非常满意</span>
+      </div>
+
+      <div class="review-sub-stars">
+        <div class="sub-star-row">
+          <span>口味口感</span>
+          <div id="revStarTaste" class="star-picker" data-star-group="taste_rating"></div>
+        </div>
+        <div class="sub-star-row">
+          <span>颜值还原</span>
+          <div id="revStarVisual" class="star-picker" data-star-group="visual_rating"></div>
+        </div>
+        <div class="sub-star-row">
+          <span>配送包装</span>
+          <div id="revStarDelivery" class="star-picker" data-star-group="delivery_rating"></div>
+        </div>
+      </div>
+
+      <div class="sub-field-group">
+        <label class="field-label">快捷标签（可多选）</label>
+        <div id="reviewTagGroup" class="quick-chips">
+          <button type="button" class="chip-btn" data-rev-tag="奶油轻盈不腻">奶油轻盈不腻</button>
+          <button type="button" class="chip-btn" data-rev-tag="水果新鲜">水果新鲜</button>
+          <button type="button" class="chip-btn" data-rev-tag="颜值很还原">颜值很还原</button>
+          <button type="button" class="chip-btn" data-rev-tag="忌口很细心">忌口很细心</button>
+          <button type="button" class="chip-btn danger-chip" data-rev-tag="略偏甜腻">略偏甜腻</button>
+          <button type="button" class="chip-btn danger-chip" data-rev-tag="奶油微化">奶油微化</button>
+          <button type="button" class="chip-btn danger-chip" data-rev-tag="配饰移位">配饰移位</button>
+          <button type="button" class="chip-btn danger-chip" data-rev-tag="写字一般">写字一般</button>
+          <button type="button" class="chip-btn danger-chip" data-rev-tag="配送偏慢">配送偏慢</button>
+        </div>
+      </div>
+
+      <div class="sub-field-group">
+        <label class="field-label" for="inputReviewComment">评价内容 / 改进建议</label>
+        <textarea id="inputReviewComment" class="text-input review-textarea" rows="3" maxlength="300" placeholder="味道甜度怎么样？造型还原吗？有希望改进的地方欢迎直接写下来～"></textarea>
+      </div>
+
+      <label class="anon-check-row">
+        <input type="checkbox" id="chkReviewAnon" />
+        <span>匿名发表评价（商家仍可看到订单配方并改进）</span>
+      </label>
+
+      <div class="modal-actions row" style="margin-top:12px;">
+        <button type="button" id="btnCancelReview" class="ghost-btn">暂不评价</button>
+        <button type="button" id="btnSubmitReview" class="primary-cta">提交评价</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 顾客成品照放大灯箱 -->
   <div id="photoLightbox" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="lightbox-card">
@@ -761,6 +892,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261219v6"></script>
+  <script src="/static/app.js?v=20261219v7"></script>
 </body>
 </html>

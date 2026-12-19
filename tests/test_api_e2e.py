@@ -132,3 +132,53 @@ def test_full_web_api_and_photo_checkin(tmp_path, monkeypatch):
 
     saved_name = detail["finished_photo_url"].split("/")[-1]
     assert (uploads_dir / saved_name).read_bytes() == base64.b64decode(TINY_PNG_B64)
+
+    # 5. 顾客 ↔ 商家双向留言同步 + 确认送达后提交评价触发 AI 提炼改进建议与商家回评
+    m1 = client.post(
+        "/api/messages",
+        json={"order_id": oid, "customer_name": "林小桃", "sender_role": "customer", "content": "蝴蝶结能换浅香槟色吗？"},
+    )
+    assert m1.status_code == 201
+    threads = client.get("/api/merchant/messages").json()
+    assert any(t["thread_key"] == oid and t["unread_count"] == 1 for t in threads)
+
+    m2 = client.post(
+        "/api/messages",
+        json={"order_id": oid, "sender_role": "merchant", "content": "可以的，已经帮你换成浅香槟色啦！"},
+    )
+    assert m2.status_code == 201
+    thread_msgs = client.get(f"/api/messages/thread?thread_key={oid}").json()
+    assert len(thread_msgs) == 2 and thread_msgs[-1]["sender_role"] == "merchant"
+
+    # 未完成状态不可评价
+    rev_early = client.post(f"/api/orders/{oid}/review", json={"rating": 5})
+    assert rev_early.status_code == 400
+
+    # 推进至已送达完成后提交 3 星改进评价 -> AI 自动识别预警与提炼改进建议
+    assert client.patch(f"/api/orders/{oid}/status", json={"status": "completed"}).status_code == 200
+    rev_ok = client.post(
+        f"/api/orders/{oid}/review",
+        json={
+            "rating": 3,
+            "taste_rating": 3,
+            "visual_rating": 4,
+            "delivery_rating": 3,
+            "tags": ["略偏甜腻", "配饰移位"],
+            "comment": "奶油稍微偏甜腻，而且配送途中蝴蝶结歪了点",
+        },
+    )
+    assert rev_ok.status_code == 201
+    rev_data = rev_ok.json()
+    assert rev_data["needs_attention"] is True
+    assert "差评预警" in rev_data["ai_summary"]
+    assert len(rev_data["ai_actions"]) >= 2
+
+    # 商家查看评价汇总与回评
+    all_revs = client.get("/api/reviews?filter_type=attention").json()
+    assert all_revs["stats"]["attention_count"] >= 2
+    reply_resp = client.post(
+        f"/api/reviews/{rev_data['id']}/reply",
+        json={"reply_text": "非常抱歉给您带来不便，下次为您升级减糖配方并加强包装防滑！"},
+    )
+    assert reply_resp.status_code == 200
+    assert "加强包装防滑" in reply_resp.json()["merchant_reply"]

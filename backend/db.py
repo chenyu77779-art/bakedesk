@@ -123,6 +123,45 @@ CREATE TABLE IF NOT EXISTS inventory_logs (
     created_at TEXT NOT NULL,
     FOREIGN KEY (ingredient_code) REFERENCES ingredients(code) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS order_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_key TEXT NOT NULL,
+    order_id TEXT NOT NULL DEFAULT '',
+    customer_name TEXT NOT NULL DEFAULT '顾客',
+    sender_role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    is_read_by_merchant INTEGER NOT NULL DEFAULT 0,
+    is_read_by_customer INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_order_messages_thread ON order_messages(thread_key);
+CREATE INDEX IF NOT EXISTS idx_order_messages_order ON order_messages(order_id);
+
+CREATE TABLE IF NOT EXISTS order_reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id TEXT NOT NULL UNIQUE,
+    customer_name TEXT NOT NULL,
+    is_anonymous INTEGER NOT NULL DEFAULT 0,
+    rating INTEGER NOT NULL,
+    taste_rating INTEGER NOT NULL DEFAULT 5,
+    visual_rating INTEGER NOT NULL DEFAULT 5,
+    delivery_rating INTEGER NOT NULL DEFAULT 5,
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    comment TEXT NOT NULL DEFAULT '',
+    sentiment TEXT NOT NULL DEFAULT 'positive',
+    needs_attention INTEGER NOT NULL DEFAULT 0,
+    ai_summary TEXT NOT NULL DEFAULT '',
+    ai_actions_json TEXT NOT NULL DEFAULT '[]',
+    ai_source TEXT NOT NULL DEFAULT 'local_ai',
+    merchant_reply TEXT NOT NULL DEFAULT '',
+    merchant_replied_at TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_order_reviews_attention ON order_reviews(needs_attention);
 """
 
 
