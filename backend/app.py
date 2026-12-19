@@ -27,6 +27,7 @@ from .service import (
     calculate_quote,
     check_capacity_and_stock,
     check_daily_capacity,
+    confirm_order_deposit,
     create_message,
     create_order,
     create_or_update_review,
@@ -121,6 +122,7 @@ class CreateOrderRequest(BaseModel):
     card_text: str = Field(default="", max_length=60)
     allergies: str = Field(default="", max_length=100)
     reference_image_data_url: str = Field(default="", description="顾客可选上传的参考样式图 Base64 DataURL")
+    payment_method: str = Field(default="wechat", description="定金支付方式：wechat / alipay")
     notes: str = Field(default="", max_length=200)
     source: str = Field(default="web_customer")
 
@@ -142,12 +144,18 @@ class UploadPhotoRequest(BaseModel):
     note: str = Field(default="新鲜出炉成品拍照打卡，期待你的好评！", max_length=160)
 
 
+class ConfirmDepositRequest(BaseModel):
+    confirmed: bool = Field(default=True)
+    operator: str = Field(default="店主手动")
+
+
 class CreateMessageRequest(BaseModel):
     thread_key: str = Field(default="", max_length=60)
     order_id: str = Field(default="", max_length=40)
     customer_name: str = Field(default="顾客", max_length=30)
     sender_role: str = Field(..., description="customer / merchant")
-    content: str = Field(..., min_length=1, max_length=300)
+    content: str = Field(default="", max_length=300)
+    image_data_url: str = Field(default="", description="可选留言附图 Base64 DataURL")
 
 
 class CreateReviewRequest(BaseModel):
@@ -328,6 +336,7 @@ def api_create_order(payload: CreateOrderRequest) -> dict[str, Any]:
             card_text=payload.card_text,
             allergies=payload.allergies,
             reference_photo_url=ref_photo_url,
+            payment_method=payload.payment_method,
             notes=payload.notes,
             source=payload.source,
         )
@@ -348,6 +357,19 @@ def api_update_order_status(order_id: str, payload: UpdateStatusRequest) -> dict
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.patch("/api/orders/{order_id}/deposit")
+def api_confirm_deposit(order_id: str, payload: ConfirmDepositRequest) -> dict[str, Any]:
+    """商家一键核对/标记已收到顾客 30% 定金。"""
+    try:
+        return confirm_order_deposit(
+            order_id=order_id,
+            confirmed=payload.confirmed,
+            operator=payload.operator,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @app.post("/api/orders/{order_id}/photo")
@@ -418,6 +440,9 @@ def api_merchant_messages() -> list[dict[str, Any]]:
 
 @app.post("/api/messages", status_code=201)
 def api_create_message(payload: CreateMessageRequest) -> dict[str, Any]:
+    msg_img_url = ""
+    if payload.image_data_url.strip():
+        msg_img_url = _save_base64_image(payload.image_data_url, "MSG")
     try:
         return create_message(
             thread_key=payload.thread_key or payload.order_id,
@@ -425,6 +450,7 @@ def api_create_message(payload: CreateMessageRequest) -> dict[str, Any]:
             content=payload.content,
             customer_name=payload.customer_name,
             order_id=payload.order_id,
+            image_url=msg_img_url,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

@@ -675,6 +675,11 @@ def _row_to_order_dict(row, events: list[dict] | None = None) -> dict[str, Any]:
     d["status_desc"] = status_info["desc"]
     d["has_allergy_alert"] = bool(d.get("has_allergy_alert"))
     d["stock_deducted"] = bool(d.get("stock_deducted"))
+    pm = d.get("payment_method") or "wechat"
+    d["payment_method"] = pm if pm in ("wechat", "alipay") else "wechat"
+    d["payment_method_name"] = "支付宝转账" if d["payment_method"] == "alipay" else "微信转账"
+    d["deposit_confirmed"] = bool(d.get("deposit_confirmed"))
+    d["balance_due"] = round(max(0.0, float(d.get("total_price", 0)) - float(d.get("deposit_paid", 0))), 2)
     d["bom"] = calculate_recipe_bom(
         d["size_inch"], sponge_code=sp, fillings=fl, addons=addons, cake_height=ht, cream_flavor=cf
     )
@@ -701,6 +706,7 @@ def create_order(
     card_text: str = "",
     allergies: str = "",
     reference_photo_url: str = "",
+    payment_method: str = "wechat",
     customer_phone_tail: str = "0000",
     source: str = "web_customer",
     notes: str = "",
@@ -775,8 +781,9 @@ def create_order(
                 flavor_code, flavor_name, frosting_color, addons_json,
                 card_text, allergies, has_allergy_alert,
                 capacity_cost, total_price, deposit_paid,
-                status, stock_deducted, reference_photo_url, finished_photo_url, notes, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'accepted', 0, ?, '', ?, ?, ?)
+                status, stock_deducted, payment_method, deposit_confirmed,
+                reference_photo_url, finished_photo_url, notes, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'accepted', 0, ?, 0, ?, '', ?, ?, ?)
             """,
             (
                 order_id,
@@ -804,6 +811,7 @@ def create_order(
                 quote["capacity_cost"],
                 quote["total_price"],
                 deposit,
+                payment_method if payment_method in ("wechat", "alipay") else "wechat",
                 reference_photo_url.strip(),
                 notes.strip(),
                 ts,
@@ -893,6 +901,10 @@ def _strip_merchant_private_fields(order: dict[str, Any]) -> dict[str, Any]:
         "allergies",
         "total_price",
         "deposit_paid",
+        "balance_due",
+        "payment_method",
+        "payment_method_name",
+        "deposit_confirmed",
         "status",
         "status_label",
         "status_desc",
@@ -1146,6 +1158,41 @@ def attach_order_photo(
             (oid, row["status"], note.strip() or "已上传新鲜出炉成品照", operator, ts),
         )
     return get_order_detail(order_id, db_path=db_path)
+
+
+def confirm_order_deposit(
+    order_id: str,
+    confirmed: bool = True,
+    operator: str = "店主手动",
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """商家核对并标记是否已收到顾客 30% 预约定金（防跑单闭环，同步顾客进度时间轴）。"""
+    oid = (order_id or "").strip().upper()
+    init_db(db_path)
+    ts = now_str()
+    with db_session(db_path) as conn:
+        row = conn.execute("SELECT * FROM orders WHERE id = ?", (oid,)).fetchone()
+        if not row:
+            raise KeyError(f"未找到订单：{order_id}")
+        conn.execute(
+            "UPDATE orders SET deposit_confirmed = ?, updated_at = ? WHERE id = ?",
+            (1 if confirmed else 0, ts, oid),
+        )
+        pm_label = "支付宝转账" if row["payment_method"] == "alipay" else "微信转账"
+        title = "已核收预约定金" if confirmed else "定金状态改为待核对"
+        detail = (
+            f"店主已确认收到 {pm_label} 定金 ¥{row['deposit_paid']}，档期已稳妥锁定！"
+            if confirmed
+            else "店主已重置定金核对状态，请留意微信/支付宝确认。"
+        )
+        conn.execute(
+            """
+            INSERT INTO order_events (order_id, status, title, detail, operator, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (oid, row["status"], title, detail, operator, ts),
+        )
+    return get_order_detail(oid, db_path=db_path)
 
 
 def restock_ingredient(
@@ -1407,6 +1454,7 @@ def get_dashboard_summary(db_path: Path | str | None = None) -> dict[str, Any]:
                 COUNT(*) AS total_reviews,
                 COALESCE(ROUND(AVG(rating), 1), 5.0) AS avg_rating,
                 COALESCE(SUM(CASE WHEN needs_attention = 1 THEN 1 ELSE 0 END), 0) AS attention_cnt,
+                COALESCE(SUM(CASE WHEN needs_attention = 1 AND merchant_reply = '' THEN 1 ELSE 0 END), 0) AS unreplied_attention_cnt,
                 COALESCE(SUM(CASE WHEN merchant_reply = '' THEN 1 ELSE 0 END), 0) AS unreplied_cnt
             FROM order_reviews
             """
@@ -1430,28 +1478,31 @@ def get_dashboard_summary(db_path: Path | str | None = None) -> dict[str, Any]:
         "total_reviews": int(fb_row["total_reviews"]),
         "avg_rating": float(fb_row["avg_rating"]) if fb_row["total_reviews"] else 5.0,
         "attention_reviews_count": int(fb_row["attention_cnt"]),
+        "unreplied_attention_reviews_count": int(fb_row["unreplied_attention_cnt"]),
         "unreplied_reviews_count": int(fb_row["unreplied_cnt"]),
         "unread_messages_count": int(unread_msg_cnt),
     }
 
 
-# ==================== 双向定制留言板（售前咨询 + 单内沟通） ====================
+# ==================== 双向定制留言板（售前咨询 + 单内沟通，支持发送图片） ====================
 
 def create_message(
     thread_key: str,
     sender_role: str,
-    content: str,
+    content: str = "",
     customer_name: str = "顾客",
     order_id: str = "",
+    image_url: str = "",
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """写入顾客或商家的沟通留言；商家回复时自动将该会话顾客未读消息标为已读。"""
+    """写入顾客或商家的沟通留言（支持图文或纯发图）；商家回复时自动将该会话顾客未读标为已读。"""
     role = (sender_role or "").strip().lower()
     if role not in ("customer", "merchant"):
         raise ValueError("消息发送角色仅支持 customer 或 merchant")
     text = (content or "").strip()
-    if not text:
-        raise ValueError("留言内容不能为空")
+    img = (image_url or "").strip()
+    if not text and not img:
+        raise ValueError("请输入留言内容或上传一张参考图片")
     if len(text) > 300:
         raise ValueError("单条留言最多 300 字")
 
@@ -1473,7 +1524,6 @@ def create_message(
             if resolved_name == "顾客":
                 resolved_name = ord_row["customer_name"]
         else:
-            # 复用该售前会话已有顾客称呼
             prev = conn.execute(
                 "SELECT customer_name FROM order_messages WHERE thread_key = ? ORDER BY id ASC LIMIT 1",
                 (tkey,),
@@ -1486,11 +1536,11 @@ def create_message(
         cur = conn.execute(
             """
             INSERT INTO order_messages (
-                thread_key, order_id, customer_name, sender_role, content,
+                thread_key, order_id, customer_name, sender_role, content, image_url,
                 is_read_by_merchant, is_read_by_customer, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (tkey, oid, resolved_name, role, text, is_read_m, is_read_c, ts),
+            (tkey, oid, resolved_name, role, text, img, is_read_m, is_read_c, ts),
         )
         if role == "merchant":
             conn.execute(
@@ -1567,7 +1617,7 @@ def list_merchant_message_threads(db_path: Path | str | None = None) -> list[dic
         t["messages"].append(m)
         if m["sender_role"] == "customer" and not m["is_read_by_merchant"]:
             t["unread_count"] += 1
-        t["last_message"] = m["content"]
+        t["last_message"] = m["content"] or ("[参考图片]" if m.get("image_url") else "")
         t["last_sender_role"] = m["sender_role"]
         t["last_time"] = m["created_at"]
 
@@ -1708,55 +1758,30 @@ def analyze_review_with_ai(
     scan_text = f"{' '.join(improve_tags_picked)} {_strip_positive_negations(comment or '')}".strip()
 
     issue_dimensions: list[tuple[str, str]] = []
-    # 1. 甜度/奶油腻度维度
+    # 1. 甜度/奶油腻度维度（极简短句，一眼扫完）
     if (
         any(k in scan_text for k in ("略偏甜腻", "太甜", "偏甜", "有点甜", "略甜", "过甜", "齁甜", "太腻", "偏腻", "有点腻", "略腻", "发腻", "腻了", "糊嘴", "奶油太多"))
         or taste_rating <= 3
     ):
-        issue_dimensions.append(
-            (
-                "甜度与腻感",
-                "口感偏甜腻：后续同类配方可默认推荐 5 分/3 分减糖或茉莉/伯爵茶奶油解腻，抹面厚度微减约 10%。",
-            )
-        )
+        issue_dimensions.append(("甜度偏腻", "甜度偏腻：同类单引导 5 分减糖或茶香奶油"))
     # 2. 配送/融化/配饰移位维度
     if (
         any(k in scan_text for k in ("奶油微化", "化了", "融化", "歪了", "歪掉", "塌了", "晃了", "移位", "配饰移位", "送晚", "偏慢", "迟到", "配送偏慢"))
         or delivery_rating <= 3
     ):
-        issue_dimensions.append(
-            (
-                "配送保冰与固形",
-                "运输稳定性待加强：专送单出库增加双冰袋与底座防滑托，蝴蝶结/皇冠配饰加深固定签并提前 15 分钟发单。",
-            )
-        )
+        issue_dimensions.append(("配送固形", "配饰移位/微化：专送加防滑托、双冰袋与加深插签"))
     # 3. 颜值还原度与巧克力写字维度
     if (
         any(k in scan_text for k in ("还原度有偏差", "还原度差", "色差", "不一样", "写字一般", "字稍微挤", "字太挤", "字挤", "字歪", "字丑", "画丑", "糊了"))
         or visual_rating <= 3
     ):
-        issue_dimensions.append(
-            (
-                "造型还原与写字",
-                "外观细节对齐：带参考图或长句写字的订单，抹面调色后可先拍半成品给顾客确认再装盒。",
-            )
-        )
+        issue_dimensions.append(("写字与还原", "写字/造型对齐：长祝福双行排版，出库前先拍确认"))
     # 4. 水果新鲜度与胚体口感
     if any(k in scan_text for k in ("偏酸", "很酸", "太酸", "不新鲜", "水果偏酸", "烂果", "胚体偏干", "有点干", "太干", "发噎", "水果少", "料少", "果肉少")):
-        issue_dimensions.append(
-            (
-                "鲜果选品与胚体锁水",
-                "品控微调：鲜果切前分批试甜度剔除酸果，现烤戚风胚冷却后及时密封锁水避免偏干。",
-            )
-        )
+        issue_dimensions.append(("鲜果品控", "鲜果/胚体：切前验甜度，烤胚密封锁水防干"))
     # 5. 配件核对/沟通服务
     if any(k in scan_text for k in ("漏发", "漏放", "忘了给", "忘放", "没给餐具", "没给蜡烛", "回复慢", "没看到留言", "态度不好")):
-        issue_dimensions.append(
-            (
-                "打包核对与响应",
-                "出餐双核对：装盒前逐项勾选蜡烛、餐具与备注，并在工作台及时回复顾客定制留言。",
-            )
-        )
+        issue_dimensions.append(("出餐核对", "出餐核对：装盒前逐项复核蜡烛、餐具与备注"))
 
     needs_attention = rating <= 3 or min(taste_rating, visual_rating, delivery_rating) <= 3 or has_improve_tag or bool(issue_dimensions)
     if rating <= 2:
@@ -1766,7 +1791,7 @@ def analyze_review_with_ai(
     else:
         sentiment = "positive"
 
-    # 优先尝试外部大模型 API，否则走内置精准烘焙语义提炼
+    # 优先尝试外部大模型 API，否则走内置极简精准提炼
     llm_res = _try_llm_extract_review(rating, taste_rating, visual_rating, delivery_rating, tags, comment, cake_desc)
     if llm_res:
         summary, actions = llm_res
@@ -1774,31 +1799,23 @@ def analyze_review_with_ai(
             "sentiment": sentiment,
             "needs_attention": needs_attention,
             "ai_summary": summary,
-            "ai_actions": actions,
+            "ai_actions": actions[:3],
             "ai_source": "llm_api",
         }
 
     if issue_dimensions:
-        dim_names = "、".join(d[0] for d in issue_dimensions[:3])
+        dim_names = " / ".join(d[0] for d in issue_dimensions[:2])
         prefix = "⚠️ 差评预警" if rating <= 3 else "💡 改进提醒"
-        summary = f"{prefix}（{rating}星）：顾客主要反馈「{dim_names}」，建议优先回访安抚并针对性调整工艺。"
+        summary = f"{prefix}（{dim_names}）"
         actions = [d[1] for d in issue_dimensions[:3]]
-        if rating <= 3:
-            actions.append("建议店主 24 小时内暖心回评致歉，可附赠下次自提立减券挽回口碑。")
     elif needs_attention:
-        summary = f"⚠️ 差评预警（{rating}星）：整体满意度偏低，建议立即查看原评价并回评沟通了解具体体验。"
-        actions = [
-            "第一时间礼貌回评致歉，主动询问口感、外观或配送具体问题点。",
-            "复盘本单制作与交付环节记录，避免同类体验流失老客。",
-        ]
+        summary = f"⚠️ 差评预警（{rating}星）"
+        actions = ["尽快亲自回评致歉，了解具体口感或配送问题"]
     else:
         praise_tags = [t for t in tags if t not in IMPROVE_REVIEW_TAGS]
-        highlight = "、".join(praise_tags[:2]) if praise_tags else "口味与颜值体验"
-        summary = f"✅ 高满意好评（{rating}星）：顾客高度认可「{highlight}」，口碑表现优秀。"
-        actions = [
-            f"保持「{cake_desc or '该款定制配方'}」的现有甜度与出品标准，可优先作为主理人搭配推荐。",
-            "建议顺手回评致谢，沉淀校园口碑复购。",
-        ]
+        highlight = " / ".join(praise_tags[:2]) if praise_tags else "口碑好评"
+        summary = f"好评（{highlight}）"
+        actions = []
 
     return {
         "sentiment": sentiment,
@@ -1807,6 +1824,28 @@ def analyze_review_with_ai(
         "ai_actions": actions[:3],
         "ai_source": "local_ai",
     }
+
+
+def generate_ai_praise_reply(
+    customer_name: str,
+    cake_desc: str,
+    tags: list[str],
+    comment: str = "",
+) -> str:
+    """好评专属 AI 自动暖心回复（仅用于无差评/无吐槽的 4–5 星好评，差评绝不代回）。"""
+    who = f"{customer_name}" if customer_name and customer_name != "匿名顾客" else "宝"
+    praise_tags = [t for t in tags if t not in IMPROVE_REVIEW_TAGS]
+    if "忌口很细心" in praise_tags or "过敏" in comment:
+        focus = "严控过敏原和食材安全一直是我们最看重的"
+    elif "颜值很还原" in praise_tags:
+        focus = "很高兴颜值和细节还原达到了你的期待"
+    elif "水果新鲜" in praise_tags:
+        focus = "当季鲜果现切和新鲜现烤胚一直是我们坚持的"
+    elif "奶油轻盈不腻" in praise_tags:
+        focus = "纯动物奶油轻盈不腻得到你的认可超开心"
+    else:
+        focus = f"很开心这款 {cake_desc or '定制蛋糕'} 合你心意"
+    return f"谢谢 {who} 的五星鼓励！{focus}，祝每天都甜甜开心，下次想换新夹心随时找我们～"
 
 
 def _row_to_review_dict(row) -> dict[str, Any]:
@@ -1866,14 +1905,31 @@ def create_or_update_review(
             cake_desc=cake_desc,
         )
 
-        existing = conn.execute("SELECT id FROM order_reviews WHERE order_id = ?", (oid,)).fetchone()
+        # 好评由 AI 自动生成暖心致谢回复（省事），差评/需改进留空交给店主亲自诚恳回复
+        auto_reply = ""
+        auto_reply_by = ""
+        auto_reply_at = ""
+        if not ai_res["needs_attention"]:
+            auto_reply = generate_ai_praise_reply(
+                customer_name="匿名顾客" if is_anonymous else ord_row["customer_name"],
+                cake_desc=cake_desc,
+                tags=clean_tags,
+                comment=clean_comment,
+            )
+            auto_reply_by = "ai_auto"
+            auto_reply_at = ts
+
+        existing = conn.execute("SELECT id, merchant_reply, reply_by FROM order_reviews WHERE order_id = ?", (oid,)).fetchone()
         if existing:
+            # 若原先是店主手动回评则保留；否则按最新评价情绪更新（好评 AI 自动回，差评清空待商家回）
+            keep_manual = existing["reply_by"] == "merchant" and bool(existing["merchant_reply"])
             conn.execute(
                 """
                 UPDATE order_reviews
                 SET is_anonymous = ?, rating = ?, taste_rating = ?, visual_rating = ?, delivery_rating = ?,
                     tags_json = ?, comment = ?, sentiment = ?, needs_attention = ?,
-                    ai_summary = ?, ai_actions_json = ?, ai_source = ?, created_at = ?
+                    ai_summary = ?, ai_actions_json = ?, ai_source = ?,
+                    merchant_reply = ?, reply_by = ?, merchant_replied_at = ?, created_at = ?
                 WHERE order_id = ?
                 """,
                 (
@@ -1889,6 +1945,9 @@ def create_or_update_review(
                     ai_res["ai_summary"],
                     json.dumps(ai_res["ai_actions"], ensure_ascii=False),
                     ai_res["ai_source"],
+                    existing["merchant_reply"] if keep_manual else auto_reply,
+                    existing["reply_by"] if keep_manual else auto_reply_by,
+                    ts if (keep_manual or auto_reply) else "",
                     ts,
                     oid,
                 ),
@@ -1901,8 +1960,8 @@ def create_or_update_review(
                     rating, taste_rating, visual_rating, delivery_rating,
                     tags_json, comment, sentiment, needs_attention,
                     ai_summary, ai_actions_json, ai_source,
-                    merchant_reply, merchant_replied_at, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', ?)
+                    merchant_reply, reply_by, merchant_replied_at, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     oid,
@@ -1919,6 +1978,9 @@ def create_or_update_review(
                     ai_res["ai_summary"],
                     json.dumps(ai_res["ai_actions"], ensure_ascii=False),
                     ai_res["ai_source"],
+                    auto_reply,
+                    auto_reply_by,
+                    auto_reply_at,
                     ts,
                 ),
             )
@@ -1932,7 +1994,7 @@ def reply_to_review(
     reply_text: str,
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """商家公开回复顾客评价，同步呈现给顾客端。"""
+    """商家亲自回复差评或编辑修改好评回复，同步呈现给顾客端。"""
     text = (reply_text or "").strip()
     if not text:
         raise ValueError("回复内容不能为空")
@@ -1943,7 +2005,7 @@ def reply_to_review(
         if not row:
             raise KeyError(f"未找到评价记录：{review_id}")
         conn.execute(
-            "UPDATE order_reviews SET merchant_reply = ?, merchant_replied_at = ? WHERE id = ?",
+            "UPDATE order_reviews SET merchant_reply = ?, reply_by = 'merchant', merchant_replied_at = ? WHERE id = ?",
             (text[:300], ts, int(review_id)),
         )
         updated = conn.execute("SELECT * FROM order_reviews WHERE id = ?", (int(review_id),)).fetchone()
@@ -1954,7 +2016,7 @@ def list_reviews_with_ai_digest(
     filter_type: str = "all",
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """返回商家评价墙列表（含对应订单配方、AI 提炼建议、原评价）以及全店 AI 经营改进汇总。"""
+    """返回简洁原评价列表 + 顶部极简 3 行 AI 近期差评复盘汇总。"""
     init_db(db_path)
     with db_session(db_path) as conn:
         rows = conn.execute(
@@ -1977,20 +2039,21 @@ def list_reviews_with_ai_digest(
     avg_rating = round(sum(r["rating"] for r in all_reviews) / total, 1) if total else 5.0
     attention_list = [r for r in all_reviews if r["needs_attention"]]
     positive_list = [r for r in all_reviews if not r["needs_attention"]]
+    unreplied_attention = sum(1 for r in attention_list if not r["merchant_reply"])
     unreplied_cnt = sum(1 for r in all_reviews if not r["merchant_reply"])
 
-    # 汇总全店 AI 经营改进洞察
+    # 极致简洁的 AI 近期差评复盘（只给重点，最多 3 条短句，拒绝小作文）
     if not all_reviews:
         ai_shop_digest = {
-            "headline": "暂无顾客收货评价",
-            "top_actions": ["订单送达后可提醒顾客进入进度页打分提建议，系统将自动提炼改进方案。"],
+            "headline": "暂无评价",
+            "top_actions": ["收货评价积累后，此处自动提炼差评改进要点"],
             "praise_highlights": [],
         }
     else:
         seen_actions: list[str] = []
         for r in attention_list:
             for act in r["ai_actions"]:
-                if act not in seen_actions and "回评" not in act:
+                if act and act not in seen_actions:
                     seen_actions.append(act)
         praise_tags: dict[str, int] = {}
         for r in positive_list:
@@ -2000,14 +2063,11 @@ def list_reviews_with_ai_digest(
         top_praise = [k for k, _ in sorted(praise_tags.items(), key=lambda kv: -kv[1])[:3]]
 
         if attention_list:
-            headline = (
-                f"近 {total} 条评价均分 ★{avg_rating}，AI 捕捉到 {len(attention_list)} 条需重点改进/差评反馈"
-                f"（其中 {sum(1 for r in attention_list if not r['merchant_reply'])} 条待回评）。"
-            )
-            top_actions = seen_actions[:3] or [attention_list[0]["ai_summary"]]
+            headline = f"近 {total} 单均分 ★{avg_rating} · {len(attention_list)} 条差评/改进（{unreplied_attention} 条待你回复，好评已由 AI 自动答谢）"
+            top_actions = seen_actions[:3]
         else:
-            headline = f"近 {total} 条评价均分 ★{avg_rating}，全店口碑零差评，出品稳定！"
-            top_actions = ["继续保持现有减糖配方与包装稳固度，可挑选好评配方放进主理人搭配推荐。"]
+            headline = f"近 {total} 单均分 ★{avg_rating} · 零差评，好评均已由 AI 自动答谢 ✓"
+            top_actions = ["出品稳定，继续保持当前减糖与固形标准即可"]
 
         ai_shop_digest = {
             "headline": headline,
@@ -2027,6 +2087,7 @@ def list_reviews_with_ai_digest(
             "total_reviews": total,
             "avg_rating": avg_rating,
             "attention_count": len(attention_list),
+            "unreplied_attention_count": unreplied_attention,
             "positive_count": len(positive_list),
             "unreplied_count": unreplied_cnt,
         },

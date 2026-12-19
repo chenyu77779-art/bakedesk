@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>焙单助手 BakeDesk · 校园私房定制蛋糕点单与排单台账</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎂</text></svg>" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261219v7" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261219v8" />
 </head>
 <body>
   <!-- 顶部导航栏：品牌 + 双视角一键切换 + 实时同步 -->
@@ -506,6 +506,21 @@
                         <input id="inputPhoneTail" type="text" class="text-input" placeholder="4位尾号，如 8821" maxlength="4" inputmode="numeric" />
                       </div>
                     </div>
+
+                    <!-- 轻量化私房定金确认方式（仅 30% 定金锁档期，不接真实扣款） -->
+                    <div class="sub-field-group">
+                      <label class="field-label">定金支付方式（30% 定金锁档期 · 尾款取货/送达付）</label>
+                      <div id="paymentMethodTabs" class="delivery-mode-grid">
+                        <button type="button" class="delivery-mode-btn selected" data-pmethod="wechat">
+                          <strong>微信转账</strong>
+                          <span>推荐 · 下单后发店主核对</span>
+                        </button>
+                        <button type="button" class="delivery-mode-btn" data-pmethod="alipay">
+                          <strong>支付宝转账</strong>
+                          <span>下单后发店主确认锁单</span>
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -573,10 +588,10 @@
           <div class="progress-bar"><div class="progress-fill" id="kpiTomorrowCapBar" style="width:0%"></div></div>
           <div class="kpi-sub" id="kpiTomorrowStatus">加载中...</div>
         </div>
-        <div class="kpi-card clickable" id="kpiFeedbackCard" title="点击直达留言沟通与 AI 评价改进预警">
-          <div class="kpi-label">评价与顾客反馈</div>
+        <div class="kpi-card clickable" id="kpiFeedbackCard" title="点击直达评价口碑与 AI 差评复盘">
+          <div class="kpi-label">评价与差评预警</div>
           <div class="kpi-value" id="kpiFeedbackScore">★5.0</div>
-          <div class="kpi-sub" id="kpiFeedbackSub">暂无差评与未读留言</div>
+          <div class="kpi-sub" id="kpiFeedbackSub">口碑稳定，暂无差评</div>
         </div>
         <div class="kpi-card clickable" id="kpiShortageCard" title="点击直达原料补货预警">
           <div class="kpi-label">急需补货原料</div>
@@ -588,16 +603,20 @@
       <!-- 商家功能 Tab -->
       <div class="merchant-tabs-bar">
         <div class="sub-tabs" role="tablist">
-          <button id="tabMerchOrders" class="sub-tab active" data-merch-tab="orders">📋 排单推进</button>
+          <button id="tabMerchOrders" class="sub-tab active" data-merch-tab="orders">📋 排单</button>
           <button id="tabMerchInventory" class="sub-tab" data-merch-tab="inventory">
-            📦 库存与补料
+            📦 库存
             <span id="invTabBadge" class="badge-pill hidden">0</span>
           </button>
-          <button id="tabMerchFeedback" class="sub-tab" data-merch-tab="feedback">
-            💬 留言与评价
-            <span id="fbTabBadge" class="badge-pill hidden">0</span>
+          <button id="tabMerchMessages" class="sub-tab" data-merch-tab="messages">
+            💬 留言
+            <span id="msgTabBadge" class="badge-pill hidden">0</span>
           </button>
-          <button id="tabMerchBrief" class="sub-tab" data-merch-tab="brief">🗓️ 每日简报</button>
+          <button id="tabMerchReviews" class="sub-tab" data-merch-tab="reviews">
+            ⭐ 评价
+            <span id="revTabBadge" class="badge-pill hidden">0</span>
+          </button>
+          <button id="tabMerchBrief" class="sub-tab" data-merch-tab="brief">🗓️ 简报</button>
         </div>
         <button type="button" id="btnResetDemo" class="ghost-btn" title="恢复为初始 30 天演示数据">
           ↺ 重置演示数据
@@ -685,35 +704,66 @@
         </div>
       </div>
 
-      <!-- 商家子页 3：顾客定制留言（类客服）+ AI 评价改进建议与原评价墙 -->
-      <div id="merchPanelFeedback" class="merch-panel">
-        <div class="feedback-section-card">
-          <div class="form-card-head">
-            <h3>💬 顾客定制留言（售前咨询 & 单内沟通）</h3>
-            <span class="hint-pill" id="merchMsgUnreadHint">实时双向同步</span>
-          </div>
-          <div id="merchMessagesList" class="msg-threads-list">
-            <div class="skeleton-row">正在加载顾客留言...</div>
-          </div>
+      <!-- 商家子页 3：独立「💬 顾客留言」微信式左右双栏收件箱（单多不乱、零长滑） -->
+      <div id="merchPanelMessages" class="merch-panel">
+        <div class="inbox-shell">
+          <aside class="inbox-sidebar">
+            <div class="inbox-sidebar-top">
+              <div class="filling-cat-tabs" id="msgFilterTabs" style="margin-bottom:8px;">
+                <button type="button" class="cat-pill active" data-mfilter="all">全部</button>
+                <button type="button" class="cat-pill" data-mfilter="unread">未读</button>
+                <button type="button" class="cat-pill" data-mfilter="pre_sale">售前</button>
+                <button type="button" class="cat-pill" data-mfilter="order">订单</button>
+              </div>
+              <input id="inputMsgSearch" type="text" class="text-input compact" placeholder="搜顾客称呼或单号..." />
+            </div>
+            <div id="msgThreadSidebar" class="inbox-thread-list">
+              <div class="skeleton-row">正在加载会话...</div>
+            </div>
+          </aside>
+
+          <section class="inbox-chat-pane" id="msgChatPane">
+            <div class="inbox-chat-head" id="msgChatHeader">
+              <strong>请选择左侧一位顾客会话</strong>
+            </div>
+            <div id="msgChatHistory" class="inbox-chat-history">
+              <div class="empty-state" style="padding:32px 12px;">点击左侧顾客会话即可查看留言与参考图，直接回复同步至顾客端</div>
+            </div>
+            <div id="merchChatDraftPhotoWrap" class="chat-draft-photo hidden">
+              <img id="merchChatDraftPhotoImg" src="" alt="待发图片" />
+              <span>已选附图</span>
+              <button type="button" id="btnClearMerchChatPhoto" class="cancel-mini-btn">移除</button>
+            </div>
+            <div class="inbox-chat-composer" id="msgChatComposer">
+              <input id="inputMerchChatPhoto" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+              <button type="button" id="btnPickMerchChatPhoto" class="ghost-btn" style="padding:7px 10px;" title="附带成品/色卡图片回复">🖼️</button>
+              <input id="inputMerchChatReply" type="text" class="text-input" placeholder="输入回复内容，回车直发..." maxlength="300" disabled />
+              <button type="button" id="btnSendMerchChatReply" class="primary-cta" style="padding:8px 14px;white-space:nowrap;" disabled>发送</button>
+            </div>
+          </section>
         </div>
+      </div>
+
+      <!-- 商家子页 4：独立「⭐ 评价口碑」（顶部 3 行极简 AI 差评复盘 + 简洁原评价卡 + 好评 AI 自动回） -->
+      <div id="merchPanelReviews" class="merch-panel">
+        <div id="aiShopDigestBox" class="ai-digest-compact">正在汇总近期差评要点...</div>
 
         <div class="feedback-section-card">
           <div class="form-card-head">
-            <h3>✨ AI 评价提炼建议 & 顾客原评价</h3>
+            <h3>⭐ 顾客原评价（差评标红留你亲自回 · 好评 AI 已代回）</h3>
             <div class="filling-cat-tabs" id="reviewFilterTabs">
               <button type="button" class="cat-pill active" data-rfilter="all">全部评价</button>
-              <button type="button" class="cat-pill" data-rfilter="attention">⚠️ 差评与改进</button>
+              <button type="button" class="cat-pill" data-rfilter="attention">⚠️ 差评待处理</button>
               <button type="button" class="cat-pill" data-rfilter="positive">已好评</button>
             </div>
           </div>
-          <div id="aiShopDigestBox" class="ai-digest-banner">正在汇总 AI 经营改进建议...</div>
           <div id="merchReviewsList" class="reviews-wall-list">
             <div class="skeleton-row">正在加载顾客评价...</div>
           </div>
         </div>
       </div>
 
-      <!-- 商家子页 4：每日排程与备料简报 -->
+      <!-- 商家子页 5：每日排程与备料简报 -->
       <div id="merchPanelBrief" class="merch-panel">
         <div class="brief-controls">
           <label for="inputBriefDate" class="field-label inline">选择简报日期：</label>
@@ -738,6 +788,7 @@
         <strong id="modalOrderId">BK-XXXXXXXX-XX</strong>
       </div>
       <div id="modalOrderSummary" class="modal-summary"></div>
+      <div id="modalDepositCard" class="deposit-confirm-card"></div>
       <div class="modal-actions">
         <button type="button" id="btnModalCopyReceipt" class="secondary-cta full">📋 复制凭证与免密查单链接</button>
         <button type="button" id="btnModalCopyTrackLink" class="ghost-btn full">🔗 仅复制专属查单直链（下次免输尾号）</button>
@@ -814,8 +865,15 @@
         <button type="button" class="chip-btn" data-prechat-quick="明天最早几点可以到工作室自提呀？">最早几点自提？</button>
         <button type="button" class="chip-btn" data-prechat-quick="3公里内专送需要提前多久约呢？">配送提前多久约？</button>
       </div>
+      <div id="preChatDraftPhotoWrap" class="chat-draft-photo hidden">
+        <img id="preChatDraftPhotoImg" src="" alt="待发参考图" />
+        <span>已选参考照片</span>
+        <button type="button" id="btnClearPreChatPhoto" class="cancel-mini-btn">移除</button>
+      </div>
       <div class="chat-send-row">
-        <input id="inputPreChatText" type="text" class="text-input" placeholder="输入想跟店主沟通的定制细节..." maxlength="200" />
+        <input id="inputPreChatPhoto" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+        <button type="button" id="btnPickPreChatPhoto" class="ghost-btn" style="padding:8px 10px;" title="从相册发一张蛋糕参考图问店主">🖼️</button>
+        <input id="inputPreChatText" type="text" class="text-input" placeholder="输入想问的定制细节，或点左侧发图..." maxlength="200" />
         <button type="button" id="btnSendPreChat" class="primary-cta" style="padding:9px 14px;white-space:nowrap;">发送</button>
       </div>
     </div>
@@ -892,6 +950,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261219v7"></script>
+  <script src="/static/app.js?v=20261219v8"></script>
 </body>
 </html>

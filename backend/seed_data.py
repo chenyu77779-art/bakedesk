@@ -18,7 +18,7 @@ from .config import (
     STOCK_DEDUCTED_STATUSES,
 )
 from .db import db_session, init_db
-from .service import analyze_review_with_ai, resolve_cake_recipe
+from .service import analyze_review_with_ai, generate_ai_praise_reply, resolve_cake_recipe
 
 
 def _calc_seed_pricing(
@@ -183,6 +183,8 @@ def seed_demo_data(db_path: Path | str | None = None, reset: bool = True, anchor
             updated_dt = base_dt + timedelta(hours=3)
             updated_str = updated_dt.strftime("%Y-%m-%d %H:%M:%S")
 
+            payment_method = "alipay" if (seq_by_day[d_str] % 3 == 0) else "wechat"
+            deposit_confirmed = 1 if (status != "accepted" or day_offset <= 0) else 0
             conn.execute(
                 """
                 INSERT INTO orders (
@@ -192,8 +194,9 @@ def seed_demo_data(db_path: Path | str | None = None, reset: bool = True, anchor
                     flavor_code, flavor_name, frosting_color, addons_json,
                     card_text, allergies, has_allergy_alert,
                     capacity_cost, total_price, deposit_paid,
-                    status, stock_deducted, finished_photo_url, notes, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)
+                    status, stock_deducted, payment_method, deposit_confirmed,
+                    finished_photo_url, notes, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)
                 """,
                 (
                     order_id,
@@ -220,6 +223,8 @@ def seed_demo_data(db_path: Path | str | None = None, reset: bool = True, anchor
                     deposit,
                     status,
                     stock_deducted,
+                    payment_method,
+                    deposit_confirmed,
                     notes,
                     created_str,
                     updated_str,
@@ -305,6 +310,13 @@ def seed_demo_data(db_path: Path | str | None = None, reset: bool = True, anchor
                 continue
             cake_desc = f"{ord_r['size_inch']}寸 {ord_r['flavor_name']}"
             ai_out = analyze_review_with_ai(r_all, r_t, r_v, r_d, tags, cmt, cake_desc=cake_desc)
+            final_reply = m_reply
+            final_reply_by = "merchant" if m_reply else ""
+            if not ai_out["needs_attention"] and not final_reply:
+                final_reply = generate_ai_praise_reply("匿名顾客" if anon else cname, cake_desc, tags, cmt)
+                final_reply_by = "ai_auto"
+            elif not ai_out["needs_attention"]:
+                final_reply_by = "ai_auto"
             conn.execute(
                 """
                 INSERT OR IGNORE INTO order_reviews (
@@ -312,8 +324,8 @@ def seed_demo_data(db_path: Path | str | None = None, reset: bool = True, anchor
                     rating, taste_rating, visual_rating, delivery_rating,
                     tags_json, comment, sentiment, needs_attention,
                     ai_summary, ai_actions_json, ai_source,
-                    merchant_reply, merchant_replied_at, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    merchant_reply, reply_by, merchant_replied_at, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     oid,
@@ -330,8 +342,9 @@ def seed_demo_data(db_path: Path | str | None = None, reset: bool = True, anchor
                     ai_out["ai_summary"],
                     json.dumps(ai_out["ai_actions"], ensure_ascii=False),
                     ai_out["ai_source"],
-                    m_reply,
-                    r_ts if m_reply else "",
+                    final_reply,
+                    final_reply_by,
+                    r_ts if final_reply else "",
                     r_ts,
                 ),
             )

@@ -38,14 +38,22 @@ const state = {
     card_text: "",
     allergies: "",
     reference_image_data_url: "",
+    payment_method: "wechat",
     hasCoated: false,
   },
   isCutaway: false,
   latestQuote: null,
   merchDateFilter: "today_todo", // today_todo | tomorrow | later | allergy | done
   expandedOrderIds: new Set(),
-  expandedReviewIds: new Set(),
+  expandedOrderChats: new Set(),
+  editingReplyReviewIds: new Set(),
   reviewFilter: "all", // all | attention | positive
+  msgFilter: "all", // all | unread | pre_sale | order
+  msgThreads: [],
+  selectedThreadKey: "",
+  preChatDraftPhoto: "",
+  merchChatDraftPhoto: "",
+  orderChatDraftPhotos: {},
   reviewOrder: null,
   reviewDraft: {
     rating: 5,
@@ -1168,6 +1176,7 @@ async function handleCustomerSubmit(e) {
         card_text: $("inputCardText").value.trim(),
         allergies: $("inputAllergies").value.trim(),
         reference_image_data_url: state.form.reference_image_data_url || "",
+        payment_method: state.form.payment_method || "wechat",
         notes: $("inputNotes").value.trim(),
         source: "web_customer",
       }),
@@ -1183,7 +1192,18 @@ async function handleCustomerSubmit(e) {
       <div><strong>交付方式：</strong>${created.delivery_date} ${escapeHtml(created.delivery_slot)}（${escapeHtml(created.delivery_type_name)}${created.delivery_address ? ` · ${escapeHtml(created.delivery_address)}` : ""}）</div>
       <div><strong>金额确认：</strong>总价 ¥${created.total_price}（定金 ¥${created.deposit_paid}${created.delivery_type === "delivery_far" ? " · 闪送费另结" : ""}）</div>
       ${created.reference_photo_url ? `<div><strong>参考样式图：</strong>已附带上传给店主 🖼️</div>` : ""}
-      ${created.allergies ? `<div class="text-danger"><strong>已红标忌口：</strong>${escapeHtml(created.allergies)}</div>` : ""}
+      ${created.allergies ? `<div class="text-danger"><strong>严格忌口：</strong>${escapeHtml(created.allergies)}</div>` : ""}
+    `;
+    $("modalDepositCard").innerHTML = `
+      <div>
+        <div style="font-weight:800;color:var(--text);margin-bottom:3px;">预约定金核对（${escapeHtml(created.payment_method_name)}）</div>
+        <div>应付 30% 定金：<strong style="color:var(--primary);font-size:14px;">¥${created.deposit_paid}</strong></div>
+        <div class="muted-text" style="font-size:11.5px;">剩余尾款 ¥${created.balance_due} 取货/送达时付清 · 复制下方凭证发店主确认锁单</div>
+      </div>
+      <div class="deposit-qr-mock">
+        <strong style="font-size:12px;color:var(--primary);">${created.payment_method === "alipay" ? "支付宝" : "微信"}</strong>
+        <span>定金核对<br/>演示占位</span>
+      </div>
     `;
     $("orderSuccessModal").classList.remove("hidden");
     showToast(`下单成功！专属订单号 ${created.id}`, "success");
@@ -1316,29 +1336,36 @@ async function trackCustomerOrder(paramsObj) {
           : "";
 
         const msgsHtml = (o.messages || []).length
-          ? `<div class="chat-bubble-list" style="max-height:170px;">
-              ${o.messages
-                .map(
-                  (m) => `
-                <div class="chat-bubble ${m.sender_role}">
-                  <span class="chat-bubble-meta">${m.sender_role === "merchant" ? "👩‍🍳 店主" : `🙂 ${escapeHtml(m.customer_name)}`} · ${escapeHtml(m.created_at.slice(5, 16))}</span>
-                  <span>${escapeHtml(m.content)}</span>
-                </div>`
-                )
-                .join("")}
+          ? `<div class="chat-bubble-list" style="max-height:175px;">
+              ${o.messages.map((m) => renderChatBubbleHtml(m, false)).join("")}
             </div>`
-          : `<div class="muted-text" style="font-size:12px;">有配色调整、提前取货等定制沟通，可以直接在这里给店主留言。</div>`;
+          : `<div class="muted-text" style="font-size:12px;">有配色调整、提前取货等需求，可发文字或照片直接留言店主。</div>`;
 
+        const draftImg = state.orderChatDraftPhotos[o.id] || "";
+        const chatOpen = state.expandedOrderChats.has(o.id) || (o.messages || []).length > 0;
         const orderChatHtml = `
           <div class="order-chat-box">
             <div class="order-chat-head">
-              <span>💬 订单定制留言（实时同步店主）</span>
-              <span class="muted-text" style="font-size:11px;">${(o.messages || []).length} 条记录</span>
+              <span>💬 订单定制留言（${(o.messages || []).length} 条）</span>
+              <button type="button" class="expand-toggle-btn" data-toggle-order-chat="${escapeHtml(o.id)}">${chatOpen ? "收起 ▴" : "展开留言 ▾"}</button>
             </div>
-            ${msgsHtml}
-            <div class="chat-send-row">
-              <input type="text" class="text-input compact" data-order-msg-input="${escapeHtml(o.id)}" placeholder="给店主留言（如：蝴蝶结想换浅香槟色）" maxlength="200" />
-              <button type="button" class="secondary-cta" style="padding:7px 12px;font-size:12px;white-space:nowrap;" data-send-order-msg="${escapeHtml(o.id)}" data-cust-name="${escapeHtml(o.customer_name)}">发送</button>
+            <div class="${chatOpen ? "" : "hidden"}">
+              ${msgsHtml}
+              ${
+                draftImg
+                  ? `<div class="chat-draft-photo">
+                      <img src="${draftImg}" alt="待发图" />
+                      <span>已选附图</span>
+                      <button type="button" class="cancel-mini-btn" data-clear-order-chat-img="${escapeHtml(o.id)}">移除</button>
+                    </div>`
+                  : ""
+              }
+              <div class="chat-send-row">
+                <input type="file" accept="image/png,image/jpeg,image/webp" class="hidden" data-order-msg-file="${escapeHtml(o.id)}" />
+                <button type="button" class="ghost-btn" style="padding:6px 8px;font-size:12px;" data-pick-order-msg-img="${escapeHtml(o.id)}" title="发一张参考图给店主">🖼️</button>
+                <input type="text" class="text-input compact" data-order-msg-input="${escapeHtml(o.id)}" placeholder="给店主留言或点左侧传图..." maxlength="200" />
+                <button type="button" class="secondary-cta" style="padding:7px 12px;font-size:12px;white-space:nowrap;" data-send-order-msg="${escapeHtml(o.id)}" data-cust-name="${escapeHtml(o.customer_name)}">发送</button>
+              </div>
             </div>
           </div>`;
 
@@ -1347,6 +1374,7 @@ async function trackCustomerOrder(paramsObj) {
           if (o.review) {
             const rv = o.review;
             const starsStr = "★".repeat(rv.rating) + "☆".repeat(5 - rv.rating);
+            const replyLabel = rv.reply_by === "ai_auto" ? "✨ 店铺自动回复：" : "👩‍🍳 店主回复：";
             reviewSectionHtml = `
               <div class="submitted-review-box">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
@@ -1362,8 +1390,8 @@ async function trackCustomerOrder(paramsObj) {
                 ${rv.comment ? `<div>${escapeHtml(rv.comment)}</div>` : ""}
                 ${
                   rv.merchant_reply
-                    ? `<div class="merchant-reply-quote"><strong>👩‍🍳 店主回复：</strong>${escapeHtml(rv.merchant_reply)}</div>`
-                    : `<div class="muted-text" style="font-size:11.5px;">✨ 已由 AI 提炼改进建议同步给店主</div>`
+                    ? `<div class="merchant-reply-quote"><strong>${replyLabel}</strong>${escapeHtml(rv.merchant_reply)}</div>`
+                    : `<div class="muted-text" style="font-size:11.5px;">已优先提醒店主查看并亲自回复你的改进意见</div>`
                 }
               </div>`;
           } else {
@@ -1371,7 +1399,7 @@ async function trackCustomerOrder(paramsObj) {
               <div class="review-cta-strip">
                 <div>
                   <strong style="font-size:13px;color:var(--text);">🎂 蛋糕已送达完成，来打个分或提点建议吧</strong>
-                  <div class="muted-text" style="font-size:11.5px;">你的评价与改进意见会由 AI 提炼发给店主持续优化</div>
+                  <div class="muted-text" style="font-size:11.5px;">你的真实评价将直接同步给店主持续改进</div>
                 </div>
                 <button type="button" class="primary-cta" style="padding:8px 14px;font-size:12.5px;" data-open-review="${escapeHtml(o.id)}">⭐ 确认收货并评价</button>
               </div>`;
@@ -1393,7 +1421,12 @@ async function trackCustomerOrder(paramsObj) {
                   </div>
                 </div>
               </div>
-              <span class="status-badge ${o.status}">${escapeHtml(o.status_label)}</span>
+              <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+                <span class="status-badge ${o.status}">${escapeHtml(o.status_label)}</span>
+                <span class="deposit-pill ${o.deposit_confirmed ? "paid" : "unpaid"}">
+                  ${o.deposit_confirmed ? `✓ 已核定金 ¥${o.deposit_paid}` : `待核定金 ¥${o.deposit_paid}（${escapeHtml(o.payment_method_name || "微信")}）`}
+                </span>
+              </div>
             </div>
             ${o.card_text ? `<div class="card-text-box" style="margin-top:10px;">✍️ 贺卡写字：「${escapeHtml(o.card_text)}」</div>` : ""}
             ${o.allergies ? `<div class="allergy-banner" style="margin-top:8px;">🚨 严格忌口：${escapeHtml(o.allergies)}</div>` : ""}
@@ -1412,13 +1445,52 @@ async function trackCustomerOrder(paramsObj) {
       el.addEventListener("click", () => openLightbox(el.dataset.openLightbox, el.dataset.caption));
     });
 
+    container.querySelectorAll("[data-toggle-order-chat]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const oid = btn.dataset.toggleOrderChat;
+        if (state.expandedOrderChats.has(oid)) state.expandedOrderChats.delete(oid);
+        else state.expandedOrderChats.add(oid);
+        trackCustomerOrder(state.activeTrackParams);
+      });
+    });
+
+    container.querySelectorAll("[data-pick-order-msg-img]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const fileInput = container.querySelector(`[data-order-msg-file="${btn.dataset.pickOrderMsgImg}"]`);
+        fileInput?.click();
+      });
+    });
+
+    container.querySelectorAll("[data-order-msg-file]").forEach((inp) => {
+      inp.addEventListener("change", async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const oid = inp.dataset.orderMsgFile;
+        try {
+          state.orderChatDraftPhotos[oid] = await compressImageFileToDataUrl(file);
+          state.expandedOrderChats.add(oid);
+          trackCustomerOrder(state.activeTrackParams);
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    });
+
+    container.querySelectorAll("[data-clear-order-chat-img]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        delete state.orderChatDraftPhotos[btn.dataset.clearOrderChatImg];
+        trackCustomerOrder(state.activeTrackParams);
+      });
+    });
+
     container.querySelectorAll("[data-send-order-msg]").forEach((btn) => {
       const sendHandler = async () => {
         const oid = btn.dataset.sendOrderMsg;
         const input = container.querySelector(`[data-order-msg-input="${oid}"]`);
         const content = input?.value.trim() || "";
-        if (!content) {
-          showToast("请先输入留言内容", "warn");
+        const imgUrl = state.orderChatDraftPhotos[oid] || "";
+        if (!content && !imgUrl) {
+          showToast("请输入留言内容或上传一张参考图", "warn");
           return;
         }
         btn.disabled = true;
@@ -1431,8 +1503,11 @@ async function trackCustomerOrder(paramsObj) {
               customer_name: btn.dataset.custName || "顾客",
               sender_role: "customer",
               content,
+              image_data_url: imgUrl,
             }),
           });
+          delete state.orderChatDraftPhotos[oid];
+          state.expandedOrderChats.add(oid);
           showToast("💬 留言已发送给店主！", "success");
           await trackCustomerOrder(state.activeTrackParams);
           await syncAllData(true);
@@ -1485,20 +1560,21 @@ function renderMerchantSummary() {
   $("kpiTomorrowCapBar").className = `progress-fill ${mc.load_level === "full" ? "danger" : mc.load_level === "tight" ? "warn" : ""}`;
   $("kpiTomorrowStatus").textContent = `${mc.load_label} · ${mc.human_slot_hint || ""}`;
 
-  // 顶部第 3 张 KPI 卡：评价与顾客反馈（替代冗余的待做高危忌口单）
+  // 顶部第 3 张 KPI 卡：评价与差评预警（点击直达「⭐ 评价」独立页）
   const attCnt = Number(s.attention_reviews_count || 0);
+  const unrepliedAtt = Number(s.unreplied_attention_reviews_count ?? attCnt);
   const unreadMsg = Number(s.unread_messages_count || 0);
   const avgStar = Number(s.avg_rating || 5.0).toFixed(1);
   const fbScoreEl = $("kpiFeedbackScore");
   fbScoreEl.textContent = `★${avgStar}`;
-  fbScoreEl.className = `kpi-value ${attCnt > 0 || unreadMsg > 0 ? "text-danger" : ""}`;
+  fbScoreEl.className = `kpi-value ${unrepliedAtt > 0 ? "text-danger" : ""}`;
 
-  const fbParts = [];
-  if (attCnt > 0) fbParts.push(`⚠️ ${attCnt}条差评/改进`);
-  if (unreadMsg > 0) fbParts.push(`💬 ${unreadMsg}条未读留言`);
-  $("kpiFeedbackSub").textContent = fbParts.length
-    ? `${fbParts.join(" · ")} · 点击处理`
-    : `共 ${s.total_reviews || 0} 条评价 · 口碑稳定 ✓`;
+  $("kpiFeedbackSub").textContent =
+    unrepliedAtt > 0
+      ? `⚠️ ${unrepliedAtt} 条差评待你亲自回 · 点击处理`
+      : attCnt > 0
+      ? `⚠️ ${attCnt} 条差评已回 · 点击看 AI 复盘`
+      : `共 ${s.total_reviews || 0} 条评价 · 零差评 ✓`;
 
   $("kpiShortageCount").textContent = String(s.critical_shortages);
   $("kpiRestockCost").textContent =
@@ -1508,18 +1584,26 @@ function renderMerchantSummary() {
       ? `${s.low_stock_items} 项原料偏低，点击查看`
       : "冰箱原料药丸均为绿色充足 ✓";
 
-  const fbTotalAlert = attCnt + unreadMsg;
-  const fbBadge = $("fbTabBadge");
-  if (fbTotalAlert > 0) {
-    fbBadge.textContent = String(fbTotalAlert);
-    fbBadge.classList.remove("hidden");
+  // 独立红点角标：留言红点 vs 评价差评红点
+  const msgBadge = $("msgTabBadge");
+  if (unreadMsg > 0) {
+    msgBadge.textContent = String(unreadMsg);
+    msgBadge.classList.remove("hidden");
   } else {
-    fbBadge.classList.add("hidden");
+    msgBadge.classList.add("hidden");
+  }
+
+  const revBadge = $("revTabBadge");
+  if (unrepliedAtt > 0) {
+    revBadge.textContent = String(unrepliedAtt);
+    revBadge.classList.remove("hidden");
+  } else {
+    revBadge.classList.add("hidden");
   }
 
   const badge = $("merchantAlertBadge");
   const invBadge = $("invTabBadge");
-  const topAlerts = Number(s.critical_shortages || 0) + fbTotalAlert;
+  const topAlerts = Number(s.critical_shortages || 0) + unreadMsg + unrepliedAtt;
   if (topAlerts > 0) {
     badge.textContent = String(topAlerts);
     badge.classList.remove("hidden");
@@ -1575,7 +1659,12 @@ function renderSlimOrderCard(o) {
           }
           ${
             o.unread_msg_count > 0
-              ? `<button type="button" class="ref-thumb-chip" style="background:#fdebe6;color:#c23b22;border-color:#f2b6a6;" data-goto-feedback="1">💬 ${o.unread_msg_count}条新留言</button>`
+              ? `<button type="button" class="ref-thumb-chip" style="background:#fdebe6;color:#c23b22;border-color:#f2b6a6;" data-goto-msg-thread="${escapeHtml(o.id)}">💬 ${o.unread_msg_count}条新留言</button>`
+              : ""
+          }
+          ${
+            o.status !== "cancelled"
+              ? `<span class="deposit-pill ${o.deposit_confirmed ? "paid" : "unpaid"}">${o.deposit_confirmed ? "已收定金" : "待核定金"}</span>`
               : ""
           }
         </div>
@@ -1594,7 +1683,7 @@ function renderSlimOrderCard(o) {
 
       <!-- 按需展开的完整详情抽屉（避免默认刷屏杂乱） -->
       <div class="order-details-drawer ${expanded ? "" : "hidden"}">
-        <div>单号：<strong>${escapeHtml(o.id)}</strong> · 尾号 ${escapeHtml(o.customer_phone_tail)} · ¥${o.total_price}（定金¥${o.deposit_paid}）</div>
+        <div>单号：<strong>${escapeHtml(o.id)}</strong> · 尾号 ${escapeHtml(o.customer_phone_tail)} · ¥${o.total_price}（${escapeHtml(o.payment_method_name || "微信转账")}定金 ¥${o.deposit_paid} · 尾款 ¥${o.balance_due ?? (o.total_price - o.deposit_paid)}）</div>
         <div>📅 ${o.delivery_date}（${getWeekdayLabel(o.delivery_date)}）${escapeHtml(o.delivery_slot)} · ${escapeHtml(o.delivery_type_name)}${o.delivery_address ? `（${escapeHtml(o.delivery_address)}）` : ""}</div>
         <div>🍦 ${escapeHtml(o.cream_flavor_name || "原味动物奶油")} · 外衣${escapeHtml(o.frosting_color_name)} · ${escapeHtml(o.sweetness_name || "5分减糖")}${o.addon_names?.length ? ` · 配件：${escapeHtml(o.addon_names.join("、"))}` : ""}</div>
         ${o.notes ? `<div>💬 顾客备注：${escapeHtml(o.notes)}</div>` : ""}
@@ -1607,6 +1696,11 @@ function renderSlimOrderCard(o) {
             : ""
         }
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
+          ${
+            o.status !== "cancelled"
+              ? `<button type="button" class="${o.deposit_confirmed ? "ghost-btn" : "secondary-cta"}" style="padding:5px 10px;font-size:12px;" data-toggle-deposit="${o.id}" data-cur-dep="${o.deposit_confirmed ? "1" : "0"}">${o.deposit_confirmed ? "✓ 已收定金（点撤销）" : `💰 标记已收定金 ¥${o.deposit_paid}`}</button>`
+              : ""
+          }
           <button type="button" class="notify-copy-btn" data-copy-notify-id="${o.id}">💬 复制微信通知话术</button>
           ${
             o.status !== "cancelled"
@@ -1785,8 +1879,30 @@ async function loadMerchantOrders() {
       el.addEventListener("click", () => openLightbox(el.dataset.openLightbox, el.dataset.caption));
     });
 
-    listEl.querySelectorAll("[data-goto-feedback]").forEach((el) => {
-      el.addEventListener("click", () => switchMerchTab("feedback"));
+    listEl.querySelectorAll("[data-goto-msg-thread]").forEach((el) => {
+      el.addEventListener("click", () => {
+        state.selectedThreadKey = el.dataset.gotoMsgThread;
+        switchMerchTab("messages");
+      });
+    });
+
+    listEl.querySelectorAll("[data-toggle-deposit]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const oid = btn.dataset.toggleDeposit;
+        const nextConfirmed = btn.dataset.curDep !== "1";
+        btn.disabled = true;
+        try {
+          await apiFetch(`/api/orders/${oid}/deposit`, {
+            method: "PATCH",
+            body: JSON.stringify({ confirmed: nextConfirmed, operator: "店主手动" }),
+          });
+          showToast(nextConfirmed ? `💰 订单 ${oid} 已标记收到 30% 定金！` : `已重置 ${oid} 定金核对状态`, "success");
+          await syncAllData(true);
+        } catch (err) {
+          showToast(err.message, "error");
+          btn.disabled = false;
+        }
+      });
     });
 
     listEl.querySelectorAll("[data-cancel-id]").forEach((btn) => {
@@ -2308,25 +2424,50 @@ function generateAtelierDemoPhoto(order) {
   return canvas.toDataURL("image/jpeg", 0.88);
 }
 
-// ---------------- 顾客售前留言、收货评价弹窗 & 商家「💬 留言与评价」工作台 ----------------
+// ---------------- 聊天气泡渲染（支持点击放大图片）、售前传图留言、双栏收件箱 & 极简评价页 ----------------
+function renderChatBubbleHtml(m, isMerchantView = false) {
+  const senderLabel =
+    m.sender_role === "merchant"
+      ? isMerchantView
+        ? "👩‍🍳 我（店主）"
+        : "👩‍🍳 店主回复"
+      : `🙂 ${escapeHtml(m.customer_name || "顾客")}`;
+  const imgHtml = m.image_url
+    ? `<img class="chat-bubble-img" src="${escapeHtml(m.image_url)}" alt="留言参考图" data-open-lightbox="${escapeHtml(m.image_url)}" data-caption="${escapeHtml(m.customer_name || "顾客")} 发送的参考图" />`
+    : "";
+  return `
+    <div class="chat-bubble ${m.sender_role}">
+      <span class="chat-bubble-meta">${senderLabel} · ${escapeHtml((m.created_at || "").slice(5, 16))}</span>
+      ${m.content ? `<span>${escapeHtml(m.content)}</span>` : ""}
+      ${imgHtml}
+    </div>`;
+}
+
+function renderPreChatDraftUi() {
+  const hasImg = Boolean(state.preChatDraftPhoto);
+  $("preChatDraftPhotoWrap").classList.toggle("hidden", !hasImg);
+  if (hasImg) $("preChatDraftPhotoImg").src = state.preChatDraftPhoto;
+}
+
+function renderMerchChatDraftUi() {
+  const hasImg = Boolean(state.merchChatDraftPhoto);
+  $("merchChatDraftPhotoWrap").classList.toggle("hidden", !hasImg);
+  if (hasImg) $("merchChatDraftPhotoImg").src = state.merchChatDraftPhoto;
+}
+
 async function loadPreChatMessages() {
   const key = getOrCreatePreChatKey();
   const listEl = $("preChatMsgList");
   try {
     const msgs = await apiFetch(`/api/messages/thread?thread_key=${encodeURIComponent(key)}&mark_read_for=customer`);
     if (!msgs.length) {
-      listEl.innerHTML = `<div class="muted-text" style="font-size:12px;text-align:center;padding:16px 6px;">还没有留言记录，点下方快捷问题或直接输入发送给店主～</div>`;
+      listEl.innerHTML = `<div class="muted-text" style="font-size:12px;text-align:center;padding:16px 6px;">还没有留言记录，可直接发文字或点左下角 🖼️ 甩一张参考图问店主～</div>`;
       return;
     }
-    listEl.innerHTML = msgs
-      .map(
-        (m) => `
-        <div class="chat-bubble ${m.sender_role}">
-          <span class="chat-bubble-meta">${m.sender_role === "merchant" ? "👩‍🍳 店主回复" : `🙂 ${escapeHtml(m.customer_name)}`} · ${escapeHtml(m.created_at.slice(5, 16))}</span>
-          <span>${escapeHtml(m.content)}</span>
-        </div>`
-      )
-      .join("");
+    listEl.innerHTML = msgs.map((m) => renderChatBubbleHtml(m, false)).join("");
+    listEl.querySelectorAll("[data-open-lightbox]").forEach((el) => {
+      el.addEventListener("click", () => openLightbox(el.dataset.openLightbox, el.dataset.caption));
+    });
     listEl.scrollTop = listEl.scrollHeight;
   } catch (err) {
     listEl.innerHTML = `<div class="muted-text">加载失败：${escapeHtml(err.message)}</div>`;
@@ -2342,6 +2483,7 @@ async function openPreChatModal() {
   } catch {
     // 忽略
   }
+  renderPreChatDraftUi();
   $("preChatModal").classList.remove("hidden");
   await loadPreChatMessages();
   setTimeout(() => $("inputPreChatText").focus(), 40);
@@ -2349,8 +2491,9 @@ async function openPreChatModal() {
 
 async function sendPreChatMessage() {
   const content = $("inputPreChatText").value.trim();
-  if (!content) {
-    showToast("请先输入想咨询的问题", "warn");
+  const imgData = state.preChatDraftPhoto || "";
+  if (!content && !imgData) {
+    showToast("请先输入咨询内容或上传一张参考照片", "warn");
     return;
   }
   const cname = $("inputPreChatName").value.trim() || $("inputCustomerName")?.value.trim() || "匿名咨询顾客";
@@ -2370,9 +2513,13 @@ async function sendPreChatMessage() {
         customer_name: cname,
         sender_role: "customer",
         content,
+        image_data_url: imgData,
       }),
     });
     $("inputPreChatText").value = "";
+    state.preChatDraftPhoto = "";
+    $("inputPreChatPhoto").value = "";
+    renderPreChatDraftUi();
     showToast("💬 留言已发给店主，回复后会同步显示在这里！", "success");
     await loadPreChatMessages();
     await syncAllData(true);
@@ -2427,7 +2574,7 @@ function openReviewModal(order) {
     tags: existing?.tags ? [...existing.tags] : [],
   };
   $("reviewModalTitle").textContent = existing ? "⭐ 修改收货评价" : "⭐ 确认收货并评价";
-  $("reviewModalSub").textContent = `${order.id} · ${order.size_inch}寸 ${order.flavor_name}（评价提交后 AI 将自动提炼建议同步店主）`;
+  $("reviewModalSub").textContent = `${order.id} · ${order.size_inch}寸 ${order.flavor_name}`;
   $("inputReviewComment").value = existing?.comment || "";
   $("chkReviewAnon").checked = Boolean(existing?.is_anonymous);
   renderReviewStarPickers();
@@ -2435,186 +2582,246 @@ function openReviewModal(order) {
   $("reviewModal").classList.remove("hidden");
 }
 
-async function loadMerchantFeedback() {
-  const msgListEl = $("merchMessagesList");
+// 商家独立页 1：「💬 留言」微信式双栏收件箱
+function renderMerchantThreadSidebar() {
+  const sidebar = $("msgThreadSidebar");
+  const q = ($("inputMsgSearch")?.value || "").trim().toLowerCase();
+  const filtered = state.msgThreads.filter((t) => {
+    if (state.msgFilter === "unread" && t.unread_count <= 0) return false;
+    if (state.msgFilter === "pre_sale" && t.thread_type !== "pre_sale") return false;
+    if (state.msgFilter === "order" && t.thread_type !== "order") return false;
+    if (q && !`${t.customer_name} ${t.order_id} ${t.last_message}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  if (!filtered.length) {
+    sidebar.innerHTML = `<div class="muted-text" style="text-align:center;padding:24px 8px;font-size:12.5px;">当前筛选下暂无会话</div>`;
+    return;
+  }
+
+  if (!state.selectedThreadKey || !filtered.some((t) => t.thread_key === state.selectedThreadKey)) {
+    state.selectedThreadKey = filtered[0].thread_key;
+  }
+
+  sidebar.innerHTML = filtered
+    .map(
+      (t) => `
+      <button type="button" class="inbox-thread-item ${state.selectedThreadKey === t.thread_key ? "active" : ""} ${t.unread_count > 0 ? "unread" : ""}" data-select-thread="${escapeHtml(t.thread_key)}">
+        <div class="inbox-item-top">
+          <div style="display:flex;align-items:center;gap:5px;min-width:0;">
+            <strong style="font-size:13px;">${escapeHtml(t.customer_name)}</strong>
+            <span class="hint-pill" style="font-size:10px;padding:1px 6px;">${t.thread_type === "order" ? "订单" : "售前"}</span>
+          </div>
+          ${t.unread_count > 0 ? `<span class="unread-pill">${t.unread_count}</span>` : `<span class="muted-text" style="font-size:10.5px;">${escapeHtml(t.last_time.slice(5, 16))}</span>`}
+        </div>
+        <div class="inbox-item-preview">${escapeHtml(t.last_message || "[参考图片]")}</div>
+      </button>`
+    )
+    .join("");
+
+  sidebar.querySelectorAll("[data-select-thread]").forEach((btn) => {
+    btn.addEventListener("click", () => selectMerchantThread(btn.dataset.selectThread));
+  });
+}
+
+async function selectMerchantThread(tkey) {
+  state.selectedThreadKey = tkey;
+  const thread = state.msgThreads.find((t) => t.thread_key === tkey);
+  const headEl = $("msgChatHeader");
+  const histEl = $("msgChatHistory");
+  const replyInp = $("inputMerchChatReply");
+  const sendBtn = $("btnSendMerchChatReply");
+
+  if (!thread) {
+    headEl.innerHTML = `<strong>请选择左侧一位顾客会话</strong>`;
+    histEl.innerHTML = `<div class="empty-state" style="padding:32px 12px;">暂无选中会话</div>`;
+    replyInp.disabled = true;
+    sendBtn.disabled = true;
+    return;
+  }
+
+  // 若该会话含未读消息，点开即标记商家已读并刷新角标
+  if (thread.unread_count > 0) {
+    try {
+      const freshMsgs = await apiFetch(`/api/messages/thread?thread_key=${encodeURIComponent(tkey)}&mark_read_for=merchant`);
+      thread.messages = freshMsgs;
+      thread.unread_count = 0;
+      const summary = await apiFetch("/api/summary");
+      state.summary = summary;
+      renderMerchantSummary();
+    } catch {
+      // 忽略网络抖动
+    }
+  }
+
+  renderMerchantThreadSidebar();
+  headEl.innerHTML = `
+    <div>
+      <strong style="font-size:14.5px;">${escapeHtml(thread.customer_name)}</strong>
+      <span class="hint-pill" style="margin-left:6px;">${thread.thread_type === "order" ? `📦 ${escapeHtml(thread.order_id)}` : "💬 下单前咨询"}</span>
+    </div>
+    <span class="muted-text" style="font-size:12px;">${escapeHtml(thread.order_summary)}</span>
+  `;
+  histEl.innerHTML = thread.messages.map((m) => renderChatBubbleHtml(m, true)).join("");
+  histEl.querySelectorAll("[data-open-lightbox]").forEach((el) => {
+    el.addEventListener("click", () => openLightbox(el.dataset.openLightbox, el.dataset.caption));
+  });
+  histEl.scrollTop = histEl.scrollHeight;
+  replyInp.disabled = false;
+  sendBtn.disabled = false;
+  replyInp.placeholder = `回复 ${thread.customer_name}（回车发送，点左侧 🖼️ 可附图）...`;
+}
+
+async function loadMerchantMessages() {
+  try {
+    state.msgThreads = await apiFetch("/api/merchant/messages");
+    renderMerchantThreadSidebar();
+    if (state.selectedThreadKey) {
+      await selectMerchantThread(state.selectedThreadKey);
+    } else {
+      $("msgChatHeader").innerHTML = `<strong>暂无顾客留言</strong>`;
+      $("msgChatHistory").innerHTML = `<div class="empty-state" style="padding:32px 12px;">顾客发来售前咨询或单内留言后，会第一时间出现在这里</div>`;
+      $("inputMerchChatReply").disabled = true;
+      $("btnSendMerchChatReply").disabled = true;
+    }
+  } catch (err) {
+    $("msgThreadSidebar").innerHTML = `<div class="empty-state">加载失败：${escapeHtml(err.message)}</div>`;
+  }
+}
+
+async function sendMerchantChatReply() {
+  const tkey = state.selectedThreadKey;
+  const thread = state.msgThreads.find((t) => t.thread_key === tkey);
+  if (!thread) return;
+  const content = $("inputMerchChatReply").value.trim();
+  const imgData = state.merchChatDraftPhoto || "";
+  if (!content && !imgData) {
+    showToast("请输入回复内容或选择一张图片", "warn");
+    return;
+  }
+  const btn = $("btnSendMerchChatReply");
+  btn.disabled = true;
+  try {
+    await apiFetch("/api/messages", {
+      method: "POST",
+      body: JSON.stringify({
+        thread_key: tkey,
+        order_id: thread.order_id || "",
+        customer_name: thread.customer_name,
+        sender_role: "merchant",
+        content,
+        image_data_url: imgData,
+      }),
+    });
+    $("inputMerchChatReply").value = "";
+    state.merchChatDraftPhoto = "";
+    $("inputMerchChatPhoto").value = "";
+    renderMerchChatDraftUi();
+    showToast("已回复顾客，消息已同步至顾客端！", "success");
+    await loadMerchantMessages();
+    const summary = await apiFetch("/api/summary");
+    state.summary = summary;
+    renderMerchantSummary();
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// 商家独立页 2：「⭐ 评价口碑」（顶部极简 3 行 AI 差评复盘 + 直接展示原评价 + 好评 AI 自动回复）
+async function loadMerchantReviews() {
   const digestEl = $("aiShopDigestBox");
   const revListEl = $("merchReviewsList");
   try {
-    const [threads, reviewBundle] = await Promise.all([
-      apiFetch("/api/merchant/messages"),
-      apiFetch(`/api/reviews?filter_type=${encodeURIComponent(state.reviewFilter)}`),
-    ]);
+    const bundle = await apiFetch(`/api/reviews?filter_type=${encodeURIComponent(state.reviewFilter)}`);
+    const dg = bundle.ai_shop_digest;
+    const stats = bundle.stats;
 
-    const unreadTotal = threads.reduce((acc, t) => acc + Number(t.unread_count || 0), 0);
-    $("merchMsgUnreadHint").textContent = unreadTotal > 0 ? `${unreadTotal} 条待回复新留言` : "全部已回复 ✓";
-
-    if (!threads.length) {
-      msgListEl.innerHTML = `<div class="empty-state" style="padding:18px;">暂无顾客留言</div>`;
-    } else {
-      msgListEl.innerHTML = threads
-        .map(
-          (t) => `
-          <div class="msg-thread-card ${t.unread_count > 0 ? "unread" : ""}">
-            <div class="msg-thread-head">
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <strong>${escapeHtml(t.customer_name)}</strong>
-                <span class="hint-pill">${t.thread_type === "order" ? `📦 ${escapeHtml(t.order_id)}` : "💬 售前咨询"}</span>
-                ${t.unread_count > 0 ? `<span class="unread-pill">${t.unread_count} 条新留言</span>` : ""}
-              </div>
-              <span class="muted-text" style="font-size:11px;">${escapeHtml(t.last_time.slice(5, 16))}</span>
-            </div>
-            <div class="muted-text" style="font-size:11.5px;">${escapeHtml(t.order_summary)}</div>
-            <div class="chat-bubble-list" style="max-height:165px;">
-              ${t.messages
-                .slice(-6)
-                .map(
-                  (m) => `
-                <div class="chat-bubble ${m.sender_role}">
-                  <span class="chat-bubble-meta">${m.sender_role === "merchant" ? "👩‍🍳 我（店主）" : `🙂 ${escapeHtml(m.customer_name)}`} · ${escapeHtml(m.created_at.slice(5, 16))}</span>
-                  <span>${escapeHtml(m.content)}</span>
-                </div>`
-                )
-                .join("")}
-            </div>
-            <div class="chat-send-row" style="margin-top:2px;">
-              <input type="text" class="text-input compact" data-merch-reply-input="${escapeHtml(t.thread_key)}" placeholder="回复 ${escapeHtml(t.customer_name)}..." maxlength="200" />
-              <button type="button" class="primary-cta" style="padding:7px 12px;font-size:12px;white-space:nowrap;"
-                data-merch-reply-btn="${escapeHtml(t.thread_key)}" data-order-id="${escapeHtml(t.order_id || "")}" data-cust-name="${escapeHtml(t.customer_name)}">回复</button>
-            </div>
-          </div>`
-        )
-        .join("");
-
-      msgListEl.querySelectorAll("[data-merch-reply-btn]").forEach((btn) => {
-        const doReply = async () => {
-          const tkey = btn.dataset.merchReplyBtn;
-          const input = msgListEl.querySelector(`[data-merch-reply-input="${tkey}"]`);
-          const content = input?.value.trim() || "";
-          if (!content) {
-            showToast("请输入回复内容", "warn");
-            return;
-          }
-          btn.disabled = true;
-          try {
-            await apiFetch("/api/messages", {
-              method: "POST",
-              body: JSON.stringify({
-                thread_key: tkey,
-                order_id: btn.dataset.orderId || "",
-                customer_name: btn.dataset.custName || "顾客",
-                sender_role: "merchant",
-                content,
-              }),
-            });
-            showToast("已回复顾客，消息已同步至顾客端！", "success");
-            await syncAllData(true);
-          } catch (err) {
-            showToast(err.message, "error");
-            btn.disabled = false;
-          }
-        };
-        btn.addEventListener("click", doReply);
-        const inp = msgListEl.querySelector(`[data-merch-reply-input="${btn.dataset.merchReplyBtn}"]`);
-        inp?.addEventListener("keydown", (e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            doReply();
-          }
-        });
-      });
-    }
-
-    // AI 全店经营改进总结
-    const dg = reviewBundle.ai_shop_digest;
-    const stats = reviewBundle.stats;
     digestEl.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-        <strong>✨ AI 近期口碑与改进汇总</strong>
-        <span class="hint-pill">均分 ★${stats.avg_rating} · 需关注 ${stats.attention_count} 条</span>
+        <strong>✨ AI 近期差评复盘</strong>
+        <span class="hint-pill">${escapeHtml(dg.headline)}</span>
       </div>
-      <div style="margin-top:4px;color:var(--text);">${escapeHtml(dg.headline)}</div>
-      <ul>${(dg.top_actions || []).map((a) => `<li>${escapeHtml(a)}</li>`).join("")}</ul>
-      ${
-        dg.praise_highlights?.length
-          ? `<div style="margin-top:6px;font-size:12px;color:#216343;">👍 顾客高频好评点：${dg.praise_highlights
-              .map((h) => `<span class="review-tag-pill">${escapeHtml(h)}</span>`)
-              .join("")}</div>`
-          : ""
-      }
+      <ul class="ai-digest-compact-list">
+        ${(dg.top_actions || []).map((a) => `<li>${escapeHtml(a)}</li>`).join("")}
+      </ul>
     `;
 
-    // 顾客评价卡片墙（AI 提炼建议置顶 + 可展开原评价 + 一键回评）
-    const reviews = reviewBundle.reviews || [];
+    const reviews = bundle.reviews || [];
     if (!reviews.length) {
-      revListEl.innerHTML = `<div class="empty-state" style="padding:18px;">当前筛选下暂无评价记录</div>`;
+      revListEl.innerHTML = `<div class="empty-state" style="padding:20px;">当前筛选下暂无评价记录</div>`;
       return;
     }
 
     revListEl.innerHTML = reviews
       .map((rv) => {
         const stars = "★".repeat(rv.rating) + "☆".repeat(5 - rv.rating);
-        const isOpen = state.expandedReviewIds.has(rv.id);
-        const badgeText =
-          rv.sentiment === "negative"
-            ? "🚨 差评预警"
-            : rv.needs_attention
-            ? "⚠️ 需改进关注"
-            : "✓ 好评口碑";
+        const isEditing = state.editingReplyReviewIds.has(rv.id);
+        const statusBadge = rv.needs_attention
+          ? rv.merchant_reply
+            ? `<span class="opt-tag">差评已回</span>`
+            : `<span class="opt-tag nut">⚠️ 差评待回</span>`
+          : `<span class="opt-tag">好评</span>`;
+
+        let replyBlockHtml = "";
+        if (rv.merchant_reply && !isEditing) {
+          if (rv.reply_by === "ai_auto") {
+            replyBlockHtml = `
+              <div class="ai-auto-reply-box">
+                <div class="ai-reply-head">
+                  <strong>✨ AI 自动回评</strong>
+                  <button type="button" class="expand-toggle-btn" style="font-size:11.5px;" data-edit-rev-reply="${rv.id}">编辑</button>
+                </div>
+                <div>${escapeHtml(rv.merchant_reply)}</div>
+              </div>`;
+          } else {
+            replyBlockHtml = `
+              <div class="merchant-reply-quote">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <strong>👩‍🍳 店主已回评</strong>
+                  <button type="button" class="expand-toggle-btn" style="font-size:11.5px;" data-edit-rev-reply="${rv.id}">修改</button>
+                </div>
+                <div style="margin-top:2px;">${escapeHtml(rv.merchant_reply)}</div>
+              </div>`;
+          }
+        } else {
+          replyBlockHtml = `
+            <div class="chat-send-row" style="margin-top:2px;">
+              <input type="text" class="text-input compact" data-rev-reply-input="${rv.id}" value="${escapeHtml(rv.merchant_reply || "")}" placeholder="${rv.needs_attention ? "差评需你亲自回复致歉或说明改进..." : "修改回复内容..."}" maxlength="200" />
+              <button type="button" class="${rv.needs_attention ? "primary-cta" : "secondary-cta"}" style="padding:6px 12px;font-size:12px;white-space:nowrap;" data-rev-reply-btn="${rv.id}">回评</button>
+            </div>`;
+        }
+
         return `
           <article class="review-wall-card ${rv.needs_attention ? "attention" : ""}">
             <div class="review-card-head">
               <div>
                 <strong>${escapeHtml(rv.display_name)}</strong>
                 <span class="muted-text" style="font-size:11.5px;margin-left:6px;">${escapeHtml(rv.cake_summary)}</span>
-                <div class="muted-text" style="font-size:11px;">单号 ${escapeHtml(rv.order_id)} · ${escapeHtml(rv.created_at.slice(0, 16))}</div>
+                <div class="review-sub-scores">${escapeHtml(rv.order_id)} · 口味 ${rv.taste_rating}★ · 颜值 ${rv.visual_rating}★ · 配送 ${rv.delivery_rating}★</div>
               </div>
-              <div style="text-align:right;">
-                <div style="color:#e99a1e;font-size:14px;letter-spacing:1px;">${stars}</div>
-                <span class="opt-tag ${rv.needs_attention ? "nut" : ""}">${badgeText}</span>
+              <div style="text-align:right;flex-shrink:0;">
+                <div style="color:#e99a1e;font-size:13.5px;letter-spacing:1px;">${stars}</div>
+                ${statusBadge}
               </div>
-            </div>
-
-            <div class="ai-review-box ${rv.needs_attention ? "attention" : ""}">
-              <strong>✨ AI 提炼建议：</strong>${escapeHtml(rv.ai_summary)}
-              <ul>${(rv.ai_actions || []).map((a) => `<li>${escapeHtml(a)}</li>`).join("")}</ul>
-            </div>
-
-            <div>
-              <button type="button" class="expand-toggle-btn" data-toggle-orig-rev="${rv.id}">
-                ${isOpen ? "收起顾客原评价 ▴" : "查看顾客原评价与细分打分 ▾"}
-              </button>
-            </div>
-
-            <div class="orig-review-drawer ${isOpen ? "" : "hidden"}">
-              <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:4px;">
-                口味 ${rv.taste_rating}★ · 颜值还原 ${rv.visual_rating}★ · 配送包装 ${rv.delivery_rating}★
-              </div>
-              ${
-                rv.tags?.length
-                  ? `<div style="margin-bottom:4px;">${rv.tags.map((t) => `<span class="review-tag-pill ${IMPROVE_TAGS_SET.has(t) ? "warn" : ""}">${escapeHtml(t)}</span>`).join("")}</div>`
-                  : ""
-              }
-              <div><strong>顾客原话：</strong>${escapeHtml(rv.comment || "（未填写文字内容）")}</div>
             </div>
 
             ${
-              rv.merchant_reply
-                ? `<div class="merchant-reply-quote"><strong>👩‍🍳 我已回复：</strong>${escapeHtml(rv.merchant_reply)}</div>`
-                : `<div class="chat-send-row" style="margin-top:2px;">
-                    <input type="text" class="text-input compact" data-rev-reply-input="${rv.id}" placeholder="${rv.needs_attention ? "回复致歉并说明改进措施..." : "回复感谢顾客好评..."}" maxlength="200" />
-                    <button type="button" class="secondary-cta" style="padding:6px 11px;font-size:12px;white-space:nowrap;" data-rev-reply-btn="${rv.id}">回评</button>
-                  </div>`
+              rv.tags?.length
+                ? `<div>${rv.tags.map((t) => `<span class="review-tag-pill ${IMPROVE_TAGS_SET.has(t) ? "warn" : ""}">${escapeHtml(t)}</span>`).join("")}</div>`
+                : ""
             }
+            <div class="review-comment-plain">${escapeHtml(rv.comment || "（顾客仅打星，未填写文字）")}</div>
+            ${replyBlockHtml}
           </article>`;
       })
       .join("");
 
-    revListEl.querySelectorAll("[data-toggle-orig-rev]").forEach((btn) => {
+    revListEl.querySelectorAll("[data-edit-rev-reply]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const rid = Number(btn.dataset.toggleOrigRev);
-        if (state.expandedReviewIds.has(rid)) state.expandedReviewIds.delete(rid);
-        else state.expandedReviewIds.add(rid);
-        loadMerchantFeedback();
+        state.editingReplyReviewIds.add(Number(btn.dataset.editRevReply));
+        loadMerchantReviews();
       });
     });
 
@@ -2633,7 +2840,8 @@ async function loadMerchantFeedback() {
             method: "POST",
             body: JSON.stringify({ reply_text: text }),
           });
-          showToast("回评已发布并同步到顾客进度页！", "success");
+          state.editingReplyReviewIds.delete(rid);
+          showToast("回评已保存并同步到顾客进度页！", "success");
           await syncAllData(true);
         } catch (err) {
           showToast(err.message, "error");
@@ -2642,7 +2850,7 @@ async function loadMerchantFeedback() {
       });
     });
   } catch (err) {
-    msgListEl.innerHTML = `<div class="empty-state">加载失败：${escapeHtml(err.message)}</div>`;
+    revListEl.innerHTML = `<div class="empty-state">加载失败：${escapeHtml(err.message)}</div>`;
   }
 }
 
@@ -2657,7 +2865,8 @@ function switchRole(role) {
     closeCakePreviewModal();
     loadMerchantOrders();
     loadMerchantInventory();
-    if (state.merchTab === "feedback") loadMerchantFeedback();
+    if (state.merchTab === "messages") loadMerchantMessages();
+    if (state.merchTab === "reviews") loadMerchantReviews();
     if (state.merchTab === "brief") loadMerchantBrief();
   }
 }
@@ -2683,15 +2892,18 @@ function switchMerchTab(tab) {
   state.merchTab = tab;
   $("tabMerchOrders").classList.toggle("active", tab === "orders");
   $("tabMerchInventory").classList.toggle("active", tab === "inventory");
-  $("tabMerchFeedback").classList.toggle("active", tab === "feedback");
+  $("tabMerchMessages").classList.toggle("active", tab === "messages");
+  $("tabMerchReviews").classList.toggle("active", tab === "reviews");
   $("tabMerchBrief").classList.toggle("active", tab === "brief");
   $("merchPanelOrders").classList.toggle("active", tab === "orders");
   $("merchPanelInventory").classList.toggle("active", tab === "inventory");
-  $("merchPanelFeedback").classList.toggle("active", tab === "feedback");
+  $("merchPanelMessages").classList.toggle("active", tab === "messages");
+  $("merchPanelReviews").classList.toggle("active", tab === "reviews");
   $("merchPanelBrief").classList.toggle("active", tab === "brief");
   if (tab === "orders") loadMerchantOrders();
   if (tab === "inventory") loadMerchantInventory();
-  if (tab === "feedback") loadMerchantFeedback();
+  if (tab === "messages") loadMerchantMessages();
+  if (tab === "reviews") loadMerchantReviews();
   if (tab === "brief") loadMerchantBrief();
 }
 
@@ -2712,7 +2924,8 @@ async function syncAllData(silent = false) {
     if (state.role === "merchant") {
       if (state.merchTab === "orders") await loadMerchantOrders();
       if (state.merchTab === "inventory") await loadMerchantInventory();
-      if (state.merchTab === "feedback") await loadMerchantFeedback();
+      if (state.merchTab === "messages") await loadMerchantMessages();
+      if (state.merchTab === "reviews") await loadMerchantReviews();
       if (state.merchTab === "brief") await loadMerchantBrief();
     } else if (state.custTab === "track") {
       renderMyLocalOrdersBar();
@@ -2791,6 +3004,16 @@ async function bootstrap() {
       }
       renderCatalogOptions();
       refreshQuoteAndGuard();
+    });
+  });
+
+  // 定金支付方式切换（微信转账 vs 支付宝转账）
+  document.querySelectorAll("#paymentMethodTabs [data-pmethod]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.form.payment_method = btn.dataset.pmethod;
+      document.querySelectorAll("#paymentMethodTabs [data-pmethod]").forEach((b) =>
+        b.classList.toggle("selected", b.dataset.pmethod === state.form.payment_method)
+      );
     });
   });
 
@@ -3021,9 +3244,25 @@ async function bootstrap() {
     }
   });
 
-  // 顾客售前留言弹窗事件
+  // 顾客售前留言弹窗事件（支持传照片）
   $("btnOpenPreChat").addEventListener("click", openPreChatModal);
   $("btnClosePreChat").addEventListener("click", () => $("preChatModal").classList.add("hidden"));
+  $("btnPickPreChatPhoto").addEventListener("click", () => $("inputPreChatPhoto").click());
+  $("btnClearPreChatPhoto").addEventListener("click", () => {
+    state.preChatDraftPhoto = "";
+    $("inputPreChatPhoto").value = "";
+    renderPreChatDraftUi();
+  });
+  $("inputPreChatPhoto").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      state.preChatDraftPhoto = await compressImageFileToDataUrl(file);
+      renderPreChatDraftUi();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
   $("btnSendPreChat").addEventListener("click", sendPreChatMessage);
   $("inputPreChatText").addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
@@ -3054,9 +3293,9 @@ async function bootstrap() {
     if (!state.reviewOrder) return;
     const btn = $("btnSubmitReview");
     btn.disabled = true;
-    btn.textContent = "提交并 AI 提炼中...";
+    btn.textContent = "提交中...";
     try {
-      await apiFetch(`/api/orders/${state.reviewOrder.id}/review`, {
+      const saved = await apiFetch(`/api/orders/${state.reviewOrder.id}/review`, {
         method: "POST",
         body: JSON.stringify({
           rating: state.reviewDraft.rating,
@@ -3069,7 +3308,10 @@ async function bootstrap() {
         }),
       });
       $("reviewModal").classList.add("hidden");
-      showToast("⭐ 感谢评价！AI 已提炼改进建议并同步给店主 ✨", "success");
+      showToast(
+        saved.reply_by === "ai_auto" ? "⭐ 感谢五星好评！店铺已收到你的鼓励 ✨" : "⭐ 感谢真实反馈！已优先标红提醒店主亲自回复处理",
+        "success"
+      );
       if (state.activeTrackParams) await trackCustomerOrder(state.activeTrackParams);
       await syncAllData(true);
     } catch (err) {
@@ -3080,20 +3322,57 @@ async function bootstrap() {
     }
   });
 
-  // 商家端 KPI 跳转与 Tab
-  $("kpiFeedbackCard").addEventListener("click", () => switchMerchTab("feedback"));
+  // 商家端 KPI 跳转与 5 个独立 Tab
+  $("kpiFeedbackCard").addEventListener("click", () => switchMerchTab("reviews"));
   $("kpiShortageCard").addEventListener("click", () => switchMerchTab("inventory"));
   $("tabMerchOrders").addEventListener("click", () => switchMerchTab("orders"));
   $("tabMerchInventory").addEventListener("click", () => switchMerchTab("inventory"));
-  $("tabMerchFeedback").addEventListener("click", () => switchMerchTab("feedback"));
+  $("tabMerchMessages").addEventListener("click", () => switchMerchTab("messages"));
+  $("tabMerchReviews").addEventListener("click", () => switchMerchTab("reviews"));
   $("tabMerchBrief").addEventListener("click", () => switchMerchTab("brief"));
 
+  // 商家「💬 留言」双栏收件箱筛选、搜索与图文回复
+  $("msgFilterTabs").querySelectorAll("[data-mfilter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.msgFilter = btn.dataset.mfilter;
+      $("msgFilterTabs").querySelectorAll("[data-mfilter]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      renderMerchantThreadSidebar();
+      if (state.selectedThreadKey) selectMerchantThread(state.selectedThreadKey);
+    });
+  });
+  $("inputMsgSearch").addEventListener("input", renderMerchantThreadSidebar);
+  $("btnPickMerchChatPhoto").addEventListener("click", () => $("inputMerchChatPhoto").click());
+  $("btnClearMerchChatPhoto").addEventListener("click", () => {
+    state.merchChatDraftPhoto = "";
+    $("inputMerchChatPhoto").value = "";
+    renderMerchChatDraftUi();
+  });
+  $("inputMerchChatPhoto").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      state.merchChatDraftPhoto = await compressImageFileToDataUrl(file);
+      renderMerchChatDraftUi();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+  $("btnSendMerchChatReply").addEventListener("click", sendMerchantChatReply);
+  $("inputMerchChatReply").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      sendMerchantChatReply();
+    }
+  });
+
+  // 商家「⭐ 评价」筛选
   $("reviewFilterTabs").querySelectorAll("[data-rfilter]").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.reviewFilter = btn.dataset.rfilter;
       $("reviewFilterTabs").querySelectorAll("[data-rfilter]").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
-      loadMerchantFeedback();
+      loadMerchantReviews();
     });
   });
 

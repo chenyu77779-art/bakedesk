@@ -91,6 +91,8 @@ CREATE TABLE IF NOT EXISTS orders (
     deposit_paid REAL NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'accepted',
     stock_deducted INTEGER NOT NULL DEFAULT 0,
+    payment_method TEXT NOT NULL DEFAULT 'wechat',
+    deposit_confirmed INTEGER NOT NULL DEFAULT 0,
     reference_photo_url TEXT NOT NULL DEFAULT '',
     finished_photo_url TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',
@@ -131,6 +133,7 @@ CREATE TABLE IF NOT EXISTS order_messages (
     customer_name TEXT NOT NULL DEFAULT '顾客',
     sender_role TEXT NOT NULL,
     content TEXT NOT NULL,
+    image_url TEXT NOT NULL DEFAULT '',
     is_read_by_merchant INTEGER NOT NULL DEFAULT 0,
     is_read_by_customer INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
@@ -156,6 +159,7 @@ CREATE TABLE IF NOT EXISTS order_reviews (
     ai_actions_json TEXT NOT NULL DEFAULT '[]',
     ai_source TEXT NOT NULL DEFAULT 'local_ai',
     merchant_reply TEXT NOT NULL DEFAULT '',
+    reply_by TEXT NOT NULL DEFAULT '',
     merchant_replied_at TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
@@ -190,6 +194,18 @@ def init_db(db_path: Path | str | None = None) -> Path:
             conn.execute("ALTER TABLE orders ADD COLUMN cream_flavor TEXT NOT NULL DEFAULT 'classic_milk'")
         if "sweetness" not in cols:
             conn.execute("ALTER TABLE orders ADD COLUMN sweetness TEXT NOT NULL DEFAULT 'less_50'")
+        if "payment_method" not in cols:
+            conn.execute("ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'wechat'")
+        if "deposit_confirmed" not in cols:
+            conn.execute("ALTER TABLE orders ADD COLUMN deposit_confirmed INTEGER NOT NULL DEFAULT 0")
+
+        msg_cols = {r["name"] for r in conn.execute("PRAGMA table_info(order_messages)").fetchall()}
+        if "image_url" not in msg_cols:
+            conn.execute("ALTER TABLE order_messages ADD COLUMN image_url TEXT NOT NULL DEFAULT ''")
+
+        rev_cols = {r["name"] for r in conn.execute("PRAGMA table_info(order_reviews)").fetchall()}
+        if "reply_by" not in rev_cols:
+            conn.execute("ALTER TABLE order_reviews ADD COLUMN reply_by TEXT NOT NULL DEFAULT ''")
         ts = now_str()
         for item in INGREDIENT_CATALOG:
             conn.execute(

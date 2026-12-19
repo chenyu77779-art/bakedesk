@@ -96,6 +96,7 @@ def test_full_web_api_and_photo_checkin(tmp_path, monkeypatch):
             "addons": ["ribbon_bow", "crown_topper"],
             "card_text": "小桃20岁闪闪发光",
             "allergies": "少糖",
+            "payment_method": "alipay",
             "reference_image_data_url": f"data:image/png;base64,{TINY_PNG_B64}",
             "source": "web_customer",
         },
@@ -105,6 +106,10 @@ def test_full_web_api_and_photo_checkin(tmp_path, monkeypatch):
     oid = created["id"]
     # 158 + 10 + 12 + 0 + 27 + 0(3公里内免配送费) = 207
     assert created["total_price"] == 207.0
+    assert created["payment_method"] == "alipay"
+    assert created["deposit_confirmed"] is False
+    dep_resp = client.patch(f"/api/orders/{oid}/deposit", json={"confirmed": True})
+    assert dep_resp.status_code == 200 and dep_resp.json()["deposit_confirmed"] is True
     assert created["sponge_code"] == "jasmine_tea"
     assert created["fillings"] == ["matcha_ganache", "oreo_valrhona"]
     assert created["reference_photo_url"].startswith("/uploads/REF_")
@@ -133,12 +138,19 @@ def test_full_web_api_and_photo_checkin(tmp_path, monkeypatch):
     saved_name = detail["finished_photo_url"].split("/")[-1]
     assert (uploads_dir / saved_name).read_bytes() == base64.b64decode(TINY_PNG_B64)
 
-    # 5. 顾客 ↔ 商家双向留言同步 + 确认送达后提交评价触发 AI 提炼改进建议与商家回评
+    # 5. 顾客 ↔ 商家双向图文留言同步 + 确认送达后：差评留商家回 & 好评由 AI 自动暖心回评
     m1 = client.post(
         "/api/messages",
-        json={"order_id": oid, "customer_name": "林小桃", "sender_role": "customer", "content": "蝴蝶结能换浅香槟色吗？"},
+        json={
+            "order_id": oid,
+            "customer_name": "林小桃",
+            "sender_role": "customer",
+            "content": "蝴蝶结能换浅香槟色吗？附参考图",
+            "image_data_url": f"data:image/png;base64,{TINY_PNG_B64}",
+        },
     )
     assert m1.status_code == 201
+    assert m1.json()["image_url"].startswith("/uploads/MSG_")
     threads = client.get("/api/merchant/messages").json()
     assert any(t["thread_key"] == oid and t["unread_count"] == 1 for t in threads)
 
@@ -154,7 +166,7 @@ def test_full_web_api_and_photo_checkin(tmp_path, monkeypatch):
     rev_early = client.post(f"/api/orders/{oid}/review", json={"rating": 5})
     assert rev_early.status_code == 400
 
-    # 推进至已送达完成后提交 3 星改进评价 -> AI 自动识别预警与提炼改进建议
+    # 推进至已送达完成后提交 3 星差评 -> AI 识别差评预警但绝不代回（留给商家亲自回复）
     assert client.patch(f"/api/orders/{oid}/status", json={"status": "completed"}).status_code == 200
     rev_ok = client.post(
         f"/api/orders/{oid}/review",
@@ -170,10 +182,29 @@ def test_full_web_api_and_photo_checkin(tmp_path, monkeypatch):
     assert rev_ok.status_code == 201
     rev_data = rev_ok.json()
     assert rev_data["needs_attention"] is True
-    assert "差评预警" in rev_data["ai_summary"]
+    assert rev_data["merchant_reply"] == ""
+    assert rev_data["reply_by"] == ""
     assert len(rev_data["ai_actions"]) >= 2
 
-    # 商家查看评价汇总与回评
+    # 另一笔已完成单（今日 01 沐沐）提交 5 星好评 -> AI 自动生成暖心回复
+    today_01 = f"BK-{anchor.isoformat().replace('-', '')}-01"
+    rev_praise = client.post(
+        f"/api/orders/{today_01}/review",
+        json={
+            "rating": 5,
+            "taste_rating": 5,
+            "visual_rating": 5,
+            "delivery_rating": 5,
+            "tags": ["奶油轻盈不腻", "水果新鲜"],
+            "comment": "动物奶油完全不糊嘴，太好吃啦！",
+        },
+    )
+    assert rev_praise.status_code == 201
+    assert rev_praise.json()["needs_attention"] is False
+    assert rev_praise.json()["reply_by"] == "ai_auto"
+    assert len(rev_praise.json()["merchant_reply"]) > 8
+
+    # 商家查看评价汇总与亲自回评差评
     all_revs = client.get("/api/reviews?filter_type=attention").json()
     assert all_revs["stats"]["attention_count"] >= 2
     reply_resp = client.post(
@@ -181,4 +212,5 @@ def test_full_web_api_and_photo_checkin(tmp_path, monkeypatch):
         json={"reply_text": "非常抱歉给您带来不便，下次为您升级减糖配方并加强包装防滑！"},
     )
     assert reply_resp.status_code == 200
+    assert reply_resp.json()["reply_by"] == "merchant"
     assert "加强包装防滑" in reply_resp.json()["merchant_reply"]
