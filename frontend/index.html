@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>焙单助手 BakeDesk · 校园私房定制蛋糕点单与排单台账</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎂</text></svg>" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261219v8" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261221v12" />
 </head>
 <body>
   <!-- 顶部导航栏：品牌 + 双视角一键切换 + 实时同步 -->
@@ -58,6 +58,7 @@
               <button id="tabCustTrack" class="sub-tab" data-cust-tab="track">📦 我的进度</button>
             </div>
             <div class="banner-right-actions">
+              <button type="button" id="btnOpenPublicReviews" class="chat-entry-btn review-entry-btn hidden" title="查看校园买家好评与差评实拍">⭐ 口碑 <span id="topReviewScore">5.0</span></button>
               <button type="button" id="btnOpenPreChat" class="chat-entry-btn" title="有定制细节想提前沟通？直接给店主留言">💬 问店主</button>
               <!-- 手机端保留纯净「🎂 看蛋糕」主动预览按钮 -->
               <div class="mobile-stage-controls">
@@ -368,6 +369,19 @@
                     <div class="cream-sub-panel" data-cream-panel="addon">
                       <label class="field-label">颜值装饰配件（可多选）</label>
                       <div id="addonGrid" class="option-grid cols-2"></div>
+                      <!-- 仅勾选“数字蜡烛”时才展示的具体数字迷你输入条 -->
+                      <div id="candleNumberWrap" class="candle-number-box hidden">
+                        <label class="field-label" for="inputCandleNumber" style="margin-bottom:6px;">🕯️ 需要数字几的金色蜡烛？（选填）</label>
+                        <div class="candle-input-row">
+                          <input id="inputCandleNumber" type="text" class="text-input compact" placeholder="如：20 / 21 / 18" maxlength="8" />
+                          <div class="quick-chips" style="margin-top:0;">
+                            <button type="button" class="chip-btn" data-candle-num="18">18</button>
+                            <button type="button" class="chip-btn" data-candle-num="20">20</button>
+                            <button type="button" class="chip-btn" data-candle-num="21">21</button>
+                            <button type="button" class="chip-btn" data-candle-num="22">22</button>
+                          </div>
+                        </div>
+                      </div>
                     </div>
 
                     <div class="sec-next-row">
@@ -432,7 +446,7 @@
                         <div id="refPhotoPreviewWrap" class="ref-upload-preview hidden">
                           <img id="refPhotoPreviewImg" src="" alt="顾客参考样式图" />
                           <div class="ref-upload-actions">
-                            <span class="muted-text" style="font-size:12px;">已附带参考样式图，下单后店主可直接查看</span>
+                            <span class="muted-text" style="font-size:12px;">已附参考图 · 复杂手绘/立体造型工费以店主看图核价为准</span>
                             <div style="display:flex;gap:6px;">
                               <button type="button" id="btnChangeRefPhoto" class="ghost-btn" style="padding:4px 9px;font-size:12px;">换一张</button>
                               <button type="button" id="btnClearRefPhoto" class="cancel-mini-btn">移除</button>
@@ -507,18 +521,21 @@
                       </div>
                     </div>
 
-                    <!-- 轻量化私房定金确认方式（仅 30% 定金锁档期，不接真实扣款） -->
+                    <!-- 轻量化私房定金与尾款规则（30%定金锁档，做好看图后结清70%尾款发车，不接真实扣款） -->
                     <div class="sub-field-group">
-                      <label class="field-label">定金支付方式（30% 定金锁档期 · 尾款取货/送达付）</label>
+                      <label class="field-label">定金与尾款方式（30% 定金锁档 · 做好看图后结清尾款发车）</label>
                       <div id="paymentMethodTabs" class="delivery-mode-grid">
                         <button type="button" class="delivery-mode-btn selected" data-pmethod="wechat">
                           <strong>微信转账</strong>
-                          <span>推荐 · 下单后发店主核对</span>
+                          <span>推荐 · 做好看图后转尾款</span>
                         </button>
                         <button type="button" class="delivery-mode-btn" data-pmethod="alipay">
                           <strong>支付宝转账</strong>
-                          <span>下单后发店主确认锁单</span>
+                          <span>做好看图后结清尾款发车</span>
                         </button>
+                      </div>
+                      <div class="policy-tip-box">
+                        📌 <strong>定制与结算须知</strong>：做好后会先拍实拍图给你确认，<strong>同城专送须结清尾款后发车</strong>；进入「备料中」前可免费改期/改字，备料后生鲜不可逆定金不退。
                       </div>
                     </div>
                   </div>
@@ -630,7 +647,6 @@
             <button type="button" class="filter-chip active" data-date-filter="today_todo">🔥 今日待做</button>
             <button type="button" class="filter-chip" data-date-filter="tomorrow">📅 明日排单</button>
             <button type="button" class="filter-chip" data-date-filter="later">🗓️ 后天及以后</button>
-            <button type="button" class="filter-chip" data-date-filter="allergy">🚨 全部忌口单</button>
             <button type="button" class="filter-chip" data-date-filter="done">📜 已完成</button>
           </div>
           <div class="filter-right">
@@ -668,6 +684,8 @@
               <button type="button" id="btnCopyPurchaseList" class="secondary-cta">📋 复制采购清单</button>
             </div>
           </div>
+          <!-- 易腐生鲜临期零消耗提醒条（零负担防损耗） -->
+          <div id="perishableIdleStrip" class="perishable-alert-strip hidden"></div>
           <!-- 药丸水位图网格（红/橙/绿百分比直观展示 + 触发自定义采买量入库） -->
           <div id="pillGaugeGrid" class="pill-gauge-grid"></div>
         </div>
@@ -929,6 +947,20 @@
         <textarea id="inputReviewComment" class="text-input review-textarea" rows="3" maxlength="300" placeholder="味道甜度怎么样？造型还原吗？有希望改进的地方欢迎直接写下来～"></textarea>
       </div>
 
+      <div class="sub-field-group">
+        <label class="field-label">📷 附一张买家秀实拍（选填 · 展示在店铺口碑）</label>
+        <input id="inputReviewPhoto" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+        <div id="reviewPhotoEmpty" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="btnPickReviewPhoto" class="ghost-btn" style="padding:6px 11px;font-size:12px;">🖼️ 选一张买家秀</button>
+          <span class="muted-text" style="font-size:11.5px;">可选填，自动压缩上传</span>
+        </div>
+        <div id="reviewPhotoPreviewWrap" class="chat-draft-photo hidden" style="margin-top:4px;">
+          <img id="reviewPhotoPreviewImg" src="" alt="买家秀预览" />
+          <span>已选买家秀实拍</span>
+          <button type="button" id="btnClearReviewPhoto" class="cancel-mini-btn">移除</button>
+        </div>
+      </div>
+
       <label class="anon-check-row">
         <input type="checkbox" id="chkReviewAnon" />
         <span>匿名发表评价（商家仍可看到订单配方并改进）</span>
@@ -937,6 +969,66 @@
       <div class="modal-actions row" style="margin-top:12px;">
         <button type="button" id="btnCancelReview" class="ghost-btn">暂不评价</button>
         <button type="button" id="btnSubmitReview" class="primary-cta">提交评价</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 顾客端外卖式脱敏真实口碑弹窗（全部 / 好评 / 中差评 / 有图） -->
+  <div id="publicReviewsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card left-align review-modal-card">
+      <div class="form-card-head" style="margin-bottom:8px;">
+        <h3>⭐ 校园买家真实口碑</h3>
+        <button type="button" id="btnClosePublicReviews" class="ghost-btn" style="padding:4px 10px;font-size:12px;">关闭</button>
+      </div>
+      <div id="publicReviewsHeaderStats" class="public-review-summary"></div>
+      <div id="publicReviewFilterTabs" class="filling-cat-tabs" style="margin-bottom:10px;"></div>
+      <div id="publicReviewsModalList" class="public-reviews-list"></div>
+    </div>
+  </div>
+
+  <!-- 商家看图核价弹窗（确认造型/手绘工费，自动重算最终总价与 30% 定金） -->
+  <div id="quoteConfirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card left-align">
+      <div class="form-card-head" style="margin-bottom:6px;">
+        <h3 id="quoteModalTitle">🎨 看图核价 · 重算定金</h3>
+        <button type="button" id="btnCloseQuoteModal" class="ghost-btn" style="padding:4px 10px;font-size:12px;">关闭</button>
+      </div>
+      <p id="quoteModalSub" class="muted-text" style="font-size:12px;margin-bottom:10px;"></p>
+      <div id="quoteModalRefWrap" class="quote-modal-ref"></div>
+      <div class="sub-field-group">
+        <label class="field-label" for="inputArtFee">额外造型 / 手绘工费（元，基础抹面填 0）</label>
+        <input id="inputArtFee" type="number" min="0" max="2000" step="1" inputmode="decimal" class="text-input" placeholder="如：0 / 25 / 40" />
+        <div class="quick-chips">
+          <button type="button" class="chip-btn" data-art-fee="0">¥0 基础抹面</button>
+          <button type="button" class="chip-btn" data-art-fee="20">+¥20 简约手绘</button>
+          <button type="button" class="chip-btn" data-art-fee="35">+¥35 卡通手绘</button>
+          <button type="button" class="chip-btn" data-art-fee="50">+¥50 复杂造型</button>
+          <button type="button" class="chip-btn" data-art-fee="80">+¥80 立体/高难</button>
+        </div>
+      </div>
+      <div id="quoteLivePreview" class="restock-live-preview"></div>
+      <div class="sub-field-group">
+        <label class="field-label" for="inputQuoteNote">核价说明（同步展示给顾客，选填）</label>
+        <input id="inputQuoteNote" type="text" class="text-input" placeholder="如：手绘小狗+立耳造型工费35元，确认后付定金即排单" maxlength="100" />
+      </div>
+      <div class="modal-actions row" style="margin-top:14px;">
+        <button type="button" id="btnQuoteChatCustomer" class="ghost-btn">💬 做不了/去私聊</button>
+        <button type="button" id="btnSaveQuoteConfirm" class="primary-cta">✓ 确认核价并重算定金</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 商家 3 秒出库防呆核对弹窗（making -> ready 前防漏蜡烛/冰袋/写错字） -->
+  <div id="dispatchCheckModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card left-align">
+      <h3 id="dispatchModalTitle">📦 出库 3 秒防呆核对</h3>
+      <p id="dispatchModalSub" class="muted-text" style="font-size:12.5px;margin-bottom:10px;">装盒发车前扫一眼，避免漏蜡烛、漏冰袋或写错字</p>
+      <div id="dispatchChecklistBox" class="dispatch-checklist"></div>
+      <div id="dispatchPhotoWarnBox" class="dispatch-photo-warn hidden"></div>
+      <div id="dispatchBalanceGateBox" class="dispatch-balance-box hidden"></div>
+      <div class="modal-actions row" style="margin-top:14px;">
+        <button type="button" id="btnCancelDispatch" class="ghost-btn">返回检查</button>
+        <button type="button" id="btnConfirmDispatch" class="primary-cta">✓ 核对无误，打包待交付</button>
       </div>
     </div>
   </div>
@@ -950,6 +1042,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261219v8"></script>
+  <script src="/static/app.js?v=20261221v12"></script>
 </body>
 </html>

@@ -35,6 +35,7 @@ const state = {
     preset_code: "",
     frosting_color: "ivory",
     addons: [],
+    candle_number: "",
     card_text: "",
     allergies: "",
     reference_image_data_url: "",
@@ -43,6 +44,11 @@ const state = {
   },
   isCutaway: false,
   latestQuote: null,
+  publicReviews: null,
+  publicReviewFilter: "all", // all | good | improve | photo
+  dispatchOrder: null,
+  quoteOrder: null,
+  draftOrderThread: null,
   merchDateFilter: "today_todo", // today_todo | tomorrow | later | allergy | done
   expandedOrderIds: new Set(),
   expandedOrderChats: new Set(),
@@ -61,6 +67,8 @@ const state = {
     visual_rating: 5,
     delivery_rating: 5,
     tags: [],
+    photo_data_url: "",
+    existing_photo_url: "",
   },
   lastCreatedOrder: null,
   trackMode: "order_id",
@@ -633,7 +641,6 @@ function applyPresetCombo(preset) {
   renderCatalogOptions();
   renderCalendar();
   refreshQuoteAndGuard();
-  showToast(`已套用「${preset.name}」配方，可继续微调或去填日期下单！`, "success");
 }
 
 function renderFillingSlotsBar() {
@@ -669,31 +676,104 @@ function renderFillingSlotsBar() {
   });
 }
 
+function getCurrentNeededPoints() {
+  const szCap = state.catalog?.sizes.find((s) => s.size_inch === state.form.size_inch)?.capacity_cost ?? 1.0;
+  const htExtra = state.catalog?.heights.find((h) => h.code === state.form.cake_height)?.capacity_extra ?? 0.0;
+  return Number((szCap + htExtra).toFixed(2));
+}
+
+function getSlotStatusForDay(day, slotName, needed) {
+  const details = day?.slot_details || [];
+  const found = details.find((s) => s.slot === slotName);
+  if (!found) {
+    return { available: true, is_past: false, load_level: "available", load_label: "可约", remaining_points: 2.5 };
+  }
+  const canFit = !found.is_past && found.remaining_points + 1e-9 >= needed;
+  let label = found.load_label;
+  let level = found.load_level;
+  if (found.is_past) {
+    label = "已截单";
+    level = "past";
+  } else if (!canFit) {
+    label = found.remaining_points >= 0.5 ? "仅余4寸" : "已约满";
+    level = "full";
+  }
+  return { ...found, available: canFit, load_level: level, load_label: label };
+}
+
+function dayHasAnyOpenSlot(day, needed) {
+  if (!day || day.remaining_points + 1e-9 < needed) return false;
+  const details = day.slot_details || [];
+  if (!details.length) return true;
+  return details.some((s) => !s.is_past && s.remaining_points + 1e-9 >= needed);
+}
+
+function renderSlotPills() {
+  const cat = state.catalog;
+  if (!cat) return;
+  const needed = getCurrentNeededPoints();
+  const pickedDay = state.calendar.find((d) => d.date === state.form.delivery_date);
+
+  // 如果当前选中时段已截单或挤满，自动平滑切到当天第一个可约时段
+  if (pickedDay) {
+    const curStatus = getSlotStatusForDay(pickedDay, state.form.delivery_slot, needed);
+    if (!curStatus.available) {
+      const firstOpen = cat.delivery_slots.find((sl) => getSlotStatusForDay(pickedDay, sl, needed).available);
+      if (firstOpen) state.form.delivery_slot = firstOpen;
+    }
+  }
+
+  $("slotPills").innerHTML = cat.delivery_slots
+    .map((slot) => {
+      const st = pickedDay
+        ? getSlotStatusForDay(pickedDay, slot, needed)
+        : { available: true, load_level: "available", load_label: "可约" };
+      const selected = state.form.delivery_slot === slot && st.available;
+      return `
+      <button type="button" class="pill-btn slot-pill-btn ${selected ? "selected" : ""}" data-slot="${escapeHtml(slot)}" ${st.available ? "" : "disabled"}>
+        <span>${escapeHtml(slot)}</span>
+        <span class="slot-pill-tag ${st.load_level}">${escapeHtml(st.load_label)}</span>
+      </button>`;
+    })
+    .join("");
+
+  $("slotPills").querySelectorAll("[data-slot]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (btn.disabled) return;
+      state.form.delivery_slot = btn.dataset.slot;
+      renderSlotPills();
+      refreshQuoteAndGuard();
+    });
+  });
+}
+
 function renderCalendar() {
   const grid = $("calendarGrid");
   if (!state.calendar.length) {
     grid.innerHTML = `<div class="empty-state">暂无可预约档期</div>`;
     return;
   }
-  const szCap = state.catalog?.sizes.find((s) => s.size_inch === state.form.size_inch)?.capacity_cost ?? 1.0;
-  const htExtra = state.catalog?.heights.find((h) => h.code === state.form.cake_height)?.capacity_extra ?? 0.0;
-  const needed = Number((szCap + htExtra).toFixed(2));
+  const needed = getCurrentNeededPoints();
 
-  if (!state.form.delivery_date) {
-    const firstOk = state.calendar.find((d) => d.remaining_points + 1e-9 >= needed);
+  const curDayObj = state.calendar.find((d) => d.date === state.form.delivery_date);
+  if (!state.form.delivery_date || !dayHasAnyOpenSlot(curDayObj, needed)) {
+    const firstOk = state.calendar.find((d) => dayHasAnyOpenSlot(d, needed));
     if (firstOk) state.form.delivery_date = firstOk.date;
   }
 
-  // 彻底去书面化：顾客只看到「可约 / 快约满 / 仅可约4寸 / 已约满」
+  // 彻底去书面化：顾客只看到「可约 / 快约满 / 仅可约4寸 / 已截单 / 已约满」
   grid.innerHTML = state.calendar
     .map((day) => {
-      const canFit = day.remaining_points + 1e-9 >= needed;
+      const allPast = (day.slot_details || []).length > 0 && day.slot_details.every((s) => s.is_past);
+      const canFit = dayHasAnyOpenSlot(day, needed);
       const isFull = !canFit;
       const cls = ["cal-day-btn", isFull ? "full" : day.load_level, state.form.delivery_date === day.date ? "selected" : ""]
         .filter(Boolean)
         .join(" ");
       let capText = "可约";
-      if (isFull) {
+      if (allPast) {
+        capText = "今日已截单";
+      } else if (isFull) {
         capText = day.remaining_points >= 0.5 ? "仅可约4寸" : "已约满";
       } else if (day.load_level === "tight") {
         capText = "快约满";
@@ -711,10 +791,12 @@ function renderCalendar() {
     btn.addEventListener("click", () => {
       state.form.delivery_date = btn.dataset.pickDate;
       renderCalendar();
+      renderSlotPills();
       updateSidebarNavBadges();
       refreshQuoteAndGuard();
     });
   });
+  renderSlotPills();
   updateSidebarNavBadges();
 }
 
@@ -752,7 +834,7 @@ function renderCatalogOptions() {
     });
   });
 
-  // 2. 尺寸选择
+  // 2. 尺寸选择（含直径与直观实物参照，消除尺寸幻觉）
   $("sizeGrid").innerHTML = cat.sizes
     .map(
       (sz) => `
@@ -761,7 +843,7 @@ function renderCatalogOptions() {
           <span class="opt-title">${sz.size_inch}寸</span>
           <span class="opt-price">¥${sz.base_price}</span>
         </div>
-        <span class="opt-desc">${escapeHtml(sz.label.replace(/^\d寸/, ""))}</span>
+        <span class="opt-desc">${escapeHtml(sz.size_ref || sz.label.replace(/^\d寸/, ""))}</span>
       </button>`
     )
     .join("");
@@ -975,21 +1057,12 @@ function renderCatalogOptions() {
     });
   });
 
-  // 10. 交付时段 & 真实私房蛋糕交付方式（到店自提 vs 同城专送 3 档距离）
-  $("slotPills").innerHTML = cat.delivery_slots
-    .map(
-      (slot) => `
-      <button type="button" class="pill-btn ${state.form.delivery_slot === slot ? "selected" : ""}" data-slot="${escapeHtml(slot)}">
-        ${escapeHtml(slot)}
-      </button>`
-    )
-    .join("");
-  $("slotPills").querySelectorAll("[data-slot]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.form.delivery_slot = btn.dataset.slot;
-      renderCatalogOptions();
-    });
-  });
+  // 仅当勾选「数字蜡烛」时显示具体数字输入条
+  const hasCandle = state.form.addons.includes("number_candle");
+  $("candleNumberWrap")?.classList.toggle("hidden", !hasCandle);
+
+  // 10. 交付时段（实时带单时段余位与截单禁用） & 真实私房蛋糕交付方式（到店自提 vs 同城专送 3 档距离）
+  renderSlotPills();
 
   const isDeliv = isDeliveryOrder(state.form.delivery_type);
   document.querySelectorAll("#deliveryModeTabs [data-dmode]").forEach((btn) => {
@@ -1045,7 +1118,7 @@ async function refreshQuoteAndGuard() {
     const baseSize = state.catalog?.sizes.find((s) => s.size_inch === state.form.size_inch);
     const spObj = state.catalog?.sponges.find((s) => s.code === state.form.sponge_code);
     const htObj = state.catalog?.heights.find((h) => h.code === state.form.cake_height);
-    const startPrice = (baseSize?.base_price || 158) + (spObj?.extra_price || 0) + (htObj?.extra_price || 0);
+    const startPrice = (baseSize?.base_price || 108) + (spObj?.extra_price || 0) + (htObj?.extra_price || 0);
     $("quoteTotalPrice").textContent = `${startPrice}起`;
     $("quoteDepositTag").textContent = "请选夹心";
     $("quoteBreakdownText").textContent = "选一款热门特调或进「自选夹心」自由搭配";
@@ -1071,8 +1144,9 @@ async function refreshQuoteAndGuard() {
       }),
     });
     state.latestQuote = quote;
+    const hasRefImg = Boolean(state.form.reference_image_data_url);
     $("quoteTotalPrice").textContent = quote.total_price.toFixed(0);
-    $("quoteDepositTag").textContent = `定金 ¥${quote.deposit_required.toFixed(0)}`;
+    $("quoteDepositTag").textContent = hasRefImg ? "待看图核价后算定金" : `定金 ¥${quote.deposit_required.toFixed(0)}`;
     const bd = quote.breakdown;
     const parts = [`${quote.size_inch}寸 ¥${bd.base_price}`];
     if (bd.height_extra > 0) parts.push(`加高 +¥${bd.height_extra}`);
@@ -1083,15 +1157,25 @@ async function refreshQuoteAndGuard() {
     if (bd.delivery_fee > 0) parts.push(`专送 +¥${bd.delivery_fee}`);
     else if (quote.delivery_type === "delivery_3km") parts.push("3公里内免配送费");
     else if (quote.delivery_type === "delivery_far") parts.push("闪送运费按实际另结");
+    if (hasRefImg) parts.push("基础配方价 · 造型工费待店主看图核价后重算定金");
     $("quoteBreakdownText").textContent = parts.join(" · ");
 
     const pickedDay = state.calendar.find((d) => d.date === state.form.delivery_date);
     let blockMsg = quote.allergy_conflict_warning || "";
-    if (!blockMsg && pickedDay && pickedDay.remaining_points + 1e-9 < quote.capacity_cost) {
-      blockMsg =
-        pickedDay.remaining_points >= 0.5
-          ? `${pickedDay.date} 当天快约满啦，仅剩 4 寸迷你款空位，建议换一天预约或改选 4 寸哦～`
-          : `${pickedDay.date} 当天手作档期已约满，请换其他可约日期哦～`;
+    if (!blockMsg && pickedDay) {
+      if (pickedDay.remaining_points + 1e-9 < quote.capacity_cost) {
+        blockMsg =
+          pickedDay.remaining_points >= 0.5
+            ? `${pickedDay.date} 当天快约满啦，仅剩 4 寸迷你款空位，建议换一天预约或改选 4 寸哦～`
+            : `${pickedDay.date} 当天手作档期已约满，请换其他可约日期哦～`;
+      } else {
+        const slotSt = getSlotStatusForDay(pickedDay, state.form.delivery_slot, quote.capacity_cost);
+        if (!slotSt.available) {
+          blockMsg = slotSt.is_past
+            ? `今日「${state.form.delivery_slot}」已过现烤截单时间，请换稍后时段或选明天预约哦～`
+            : `${pickedDay.date}「${state.form.delivery_slot}」时段手作名额已满，请换该日其他时段或换一天哦～`;
+        }
+      }
     }
 
     if (blockMsg) {
@@ -1176,6 +1260,7 @@ async function handleCustomerSubmit(e) {
         card_text: $("inputCardText").value.trim(),
         allergies: $("inputAllergies").value.trim(),
         reference_image_data_url: state.form.reference_image_data_url || "",
+        candle_number: state.form.addons.includes("number_candle") ? ($("inputCandleNumber")?.value.trim() || "") : "",
         payment_method: state.form.payment_method || "wechat",
         notes: $("inputNotes").value.trim(),
         source: "web_customer",
@@ -1186,19 +1271,37 @@ async function handleCustomerSubmit(e) {
     state.lastCreatedOrder = created;
     saveMyLocalOrderId(created.id);
     $("modalOrderId").textContent = created.id;
+    const waitingQuote = Boolean(created.needs_quote_confirm && !created.quote_confirmed);
     $("modalOrderSummary").innerHTML = `
       <div><strong>定制配方：</strong>${created.size_inch}寸 ${escapeHtml(created.flavor_name)}</div>
       <div><strong>奶油甜度：</strong>${escapeHtml(created.cream_flavor_name)} · ${escapeHtml(created.frosting_color_name)} · ${escapeHtml(created.sweetness_name)}</div>
       <div><strong>交付方式：</strong>${created.delivery_date} ${escapeHtml(created.delivery_slot)}（${escapeHtml(created.delivery_type_name)}${created.delivery_address ? ` · ${escapeHtml(created.delivery_address)}` : ""}）</div>
-      <div><strong>金额确认：</strong>总价 ¥${created.total_price}（定金 ¥${created.deposit_paid}${created.delivery_type === "delivery_far" ? " · 闪送费另结" : ""}）</div>
-      ${created.reference_photo_url ? `<div><strong>参考样式图：</strong>已附带上传给店主 🖼️</div>` : ""}
+      <div><strong>金额确认：</strong>${
+        waitingQuote
+          ? `基础配方 ¥${created.total_price}（造型工费待店主看图确认后重算 30% 定金）`
+          : `总价 ¥${created.total_price}（定金 ¥${created.deposit_paid}${created.delivery_type === "delivery_far" ? " · 闪送费另结" : ""}）`
+      }</div>
+      ${created.candle_number ? `<div><strong>数字蜡烛：</strong>金色数字「${escapeHtml(created.candle_number)}」🕯️</div>` : ""}
+      ${created.reference_photo_url ? `<div style="color:#9a5410;"><strong>参考样式图：</strong>已上传给店主 🎨（请等店主核价后再转定金）</div>` : ""}
       ${created.allergies ? `<div class="text-danger"><strong>严格忌口：</strong>${escapeHtml(created.allergies)}</div>` : ""}
     `;
-    $("modalDepositCard").innerHTML = `
+    $("modalDepositCard").innerHTML = waitingQuote
+      ? `
+      <div>
+        <div style="font-weight:800;color:#9a5410;margin-bottom:3px;">⏳ 待店主看图核价后重算 30% 定金</div>
+        <div style="font-size:12.5px;">你上传了参考样式图，<strong>暂不需要现在转账</strong>！</div>
+        <div class="muted-text" style="font-size:11.5px;">店主看图确认造型工费后，进度页会自动更新最终总价和准确 30% 定金，核对无误再转账锁单。</div>
+      </div>
+      <div class="deposit-qr-mock">
+        <strong style="font-size:12px;color:#b45d0e;">待核价</strong>
+        <span>看图报价后<br/>再付定金</span>
+      </div>
+    `
+      : `
       <div>
         <div style="font-weight:800;color:var(--text);margin-bottom:3px;">预约定金核对（${escapeHtml(created.payment_method_name)}）</div>
         <div>应付 30% 定金：<strong style="color:var(--primary);font-size:14px;">¥${created.deposit_paid}</strong></div>
-        <div class="muted-text" style="font-size:11.5px;">剩余尾款 ¥${created.balance_due} 取货/送达时付清 · 复制下方凭证发店主确认锁单</div>
+        <div class="muted-text" style="font-size:11.5px;">剩余尾款 ¥${created.balance_due} 做好看图确认后结清发车 · 复制下方凭证发店主确认锁单</div>
       </div>
       <div class="deposit-qr-mock">
         <strong style="font-size:12px;color:var(--primary);">${created.payment_method === "alipay" ? "支付宝" : "微信"}</strong>
@@ -1319,9 +1422,49 @@ async function trackCustomerOrder(paramsObj) {
         const refPhotoHtml = o.reference_photo_url
           ? `<div class="ref-photo-inline" style="margin-top:8px;">
                <img src="${escapeHtml(o.reference_photo_url)}" alt="我上传的参考样式图" data-open-lightbox="${escapeHtml(o.reference_photo_url)}" data-caption="我上传的参考样式图" />
-               <span>🖼️ 已附带参考样式图给店主（点击查看大图）</span>
+               <span>🖼️ 已附参考样式图（点击看大图）· 复杂手绘/立体造型以店主核价为准</span>
              </div>`
           : "";
+
+        const isDelivOrd = isDeliveryOrder(o.delivery_type);
+        const photoConfirmHtml =
+          o.finished_photo_url && o.status !== "cancelled"
+            ? !o.photo_confirmed
+              ? `<div class="photo-confirm-strip">
+                   <div>
+                     <strong style="font-size:12.5px;color:#7c4910;">👀 出炉实拍已上传，请核对颜值与写字内容</strong>
+                     <div class="muted-text" style="font-size:11.5px;">${
+                       o.balance_confirmed
+                         ? "全款已结清，确认无误即可发车/取货"
+                         : isDelivOrd
+                         ? `确认无误并结清尾款 ¥${o.balance_due} 后，店主立即安排送货发车`
+                         : `确认无误后可结清尾款 ¥${o.balance_due} 安排取货（有调整请在下方留言）`
+                     }</div>
+                   </div>
+                   <button type="button" class="primary-cta" style="padding:7px 13px;font-size:12px;" data-confirm-photo="${escapeHtml(o.id)}">${
+                     o.balance_confirmed ? "✅ 确认成品无误" : `✅ 确认无误，去结尾款 ¥${o.balance_due}`
+                   }</button>
+                 </div>`
+              : !o.balance_confirmed
+              ? `<div class="balance-settle-card">
+                   <div style="flex:1;min-width:200px;">
+                     <div style="font-weight:800;color:#8c470b;font-size:13px;margin-bottom:3px;">✅ 成品已确认无误 · 请结清 70% 尾款（${escapeHtml(o.payment_method_name || "微信转账")}）</div>
+                     <div>应付剩余尾款：<strong style="color:var(--primary);font-size:15px;">¥${o.balance_due}</strong>${
+                       o.delivery_type === "delivery_far" ? ` <span class="muted-text" style="font-size:11.5px;">（闪送跑腿费另按实际结算）</span>` : ""
+                     }</div>
+                     <div class="muted-text" style="font-size:11.5px;margin-top:2px;">${
+                       isDelivOrd
+                         ? "同城专送须收齐尾款才发车，转账后点下方留言发截图或微信通知店主，核收后即刻送货！"
+                         : "可提前转账尾款给店主核收，或到店取货时当面结清尾款～"
+                     }</div>
+                   </div>
+                   <div class="deposit-qr-mock">
+                     <strong style="font-size:12px;color:var(--primary);">${o.payment_method === "alipay" ? "支付宝" : "微信"}</strong>
+                     <span>尾款核对<br/>演示占位</span>
+                   </div>
+                 </div>`
+              : `<div class="photo-confirmed-badge">✅ 你已于 ${escapeHtml(o.photo_confirmed_at)} 验图确认无误，且全款 ¥${o.total_price} 已结清，安心等待收货！</div>`
+            : "";
 
         const polaroidHtml = o.finished_photo_url
           ? `
@@ -1332,7 +1475,8 @@ async function trackCustomerOrder(paramsObj) {
                 <div class="polaroid-caption">📸 出炉实拍 · ${escapeHtml(o.card_text || o.flavor_name)}</div>
                 <div class="polaroid-sub">BakeDesk Atelier · 点击查看大图</div>
               </div>
-            </div>`
+            </div>
+            ${photoConfirmHtml}`
           : "";
 
         const msgsHtml = (o.messages || []).length
@@ -1389,6 +1533,11 @@ async function trackCustomerOrder(paramsObj) {
                 }
                 ${rv.comment ? `<div>${escapeHtml(rv.comment)}</div>` : ""}
                 ${
+                  rv.photo_url
+                    ? `<div><img class="review-buyer-photo" src="${escapeHtml(rv.photo_url)}" alt="我的买家秀" data-open-lightbox="${escapeHtml(rv.photo_url)}" data-caption="我的收货买家秀" /></div>`
+                    : ""
+                }
+                ${
                   rv.merchant_reply
                     ? `<div class="merchant-reply-quote"><strong>${replyLabel}</strong>${escapeHtml(rv.merchant_reply)}</div>`
                     : `<div class="muted-text" style="font-size:11.5px;">已优先提醒店主查看并亲自回复你的改进意见</div>`
@@ -1405,6 +1554,20 @@ async function trackCustomerOrder(paramsObj) {
               </div>`;
           }
         }
+
+        const waitingQuote = Boolean(o.needs_quote_confirm && !o.quote_confirmed);
+        const quoteStatusHtml = waitingQuote
+          ? `<div class="photo-confirm-strip" style="margin-top:8px;">
+               <div>
+                 <strong style="font-size:12.5px;color:#9a5410;">⏳ 已传参考图，等待店主看图核价后重算 30% 定金</strong>
+                 <div class="muted-text" style="font-size:11.5px;">当前基础配方价 ¥${o.total_price}，请先等店主确认造型工费后再转定金，有想法可在下方直接留言</div>
+               </div>
+             </div>`
+          : o.needs_quote_confirm && o.quote_confirmed
+          ? `<div class="photo-confirmed-badge" style="margin-top:8px;">
+               🎨 店主已核价：基础 ¥${o.base_recipe_price} + 造型工费 ¥${o.custom_art_fee} = 总价 ¥${o.total_price} · 应付 30% 定金 ¥${o.deposit_paid}（尾款 ¥${o.balance_due}）
+             </div>`
+          : "";
 
         return `
           <div class="track-card">
@@ -1423,12 +1586,21 @@ async function trackCustomerOrder(paramsObj) {
               </div>
               <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
                 <span class="status-badge ${o.status}">${escapeHtml(o.status_label)}</span>
-                <span class="deposit-pill ${o.deposit_confirmed ? "paid" : "unpaid"}">
-                  ${o.deposit_confirmed ? `✓ 已核定金 ¥${o.deposit_paid}` : `待核定金 ¥${o.deposit_paid}（${escapeHtml(o.payment_method_name || "微信")}）`}
+                <span class="deposit-pill ${o.balance_confirmed || o.deposit_confirmed ? "paid" : "unpaid"}">
+                  ${
+                    waitingQuote
+                      ? "⏳ 待看图核价后付定金"
+                      : o.balance_confirmed
+                      ? `✓ 已结清全款 ¥${o.total_price}`
+                      : o.deposit_confirmed
+                      ? `✓ 已付定金 · 待结尾款 ¥${o.balance_due}`
+                      : `待核定金 ¥${o.deposit_paid}（${escapeHtml(o.payment_method_name || "微信")}）`
+                  }
                 </span>
               </div>
             </div>
-            ${o.card_text ? `<div class="card-text-box" style="margin-top:10px;">✍️ 贺卡写字：「${escapeHtml(o.card_text)}」</div>` : ""}
+            ${quoteStatusHtml}
+            ${o.card_text ? `<div class="card-text-box" style="margin-top:10px;">✍️ 贺卡写字：「${escapeHtml(o.card_text)}」${o.candle_number ? ` · 🕯️ 数字蜡烛「${escapeHtml(o.candle_number)}」` : ""}</div>` : o.candle_number ? `<div class="card-text-box" style="margin-top:10px;">🕯️ 金色数字蜡烛：「${escapeHtml(o.candle_number)}」</div>` : ""}
             ${o.allergies ? `<div class="allergy-banner" style="margin-top:8px;">🚨 严格忌口：${escapeHtml(o.allergies)}</div>` : ""}
             ${o.notes ? `<div class="muted-text" style="margin-top:6px;font-size:12px;">📝 常规备注：${escapeHtml(o.notes)}</div>` : ""}
             ${refPhotoHtml}
@@ -1532,6 +1704,24 @@ async function trackCustomerOrder(paramsObj) {
         if (found) openReviewModal(found);
       });
     });
+
+    container.querySelectorAll("[data-confirm-photo]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const oid = btn.dataset.confirmPhoto;
+        btn.disabled = true;
+        btn.textContent = "确认中...";
+        try {
+          await apiFetch(`/api/orders/${oid}/confirm-photo`, { method: "POST" });
+          showToast("✅ 成品已确认无误！结清尾款后店主立即安排发车/取货～", "success");
+          await trackCustomerOrder(state.activeTrackParams);
+          await syncAllData(true);
+        } catch (err) {
+          showToast(err.message, "error");
+          btn.disabled = false;
+          btn.textContent = "✅ 确认无误，可以发车";
+        }
+      });
+    });
   } catch (err) {
     container.innerHTML = `<div class="empty-state">查询失败：${escapeHtml(err.message)}</div>`;
   }
@@ -1579,7 +1769,7 @@ function renderMerchantSummary() {
   $("kpiShortageCount").textContent = String(s.critical_shortages);
   $("kpiRestockCost").textContent =
     s.critical_shortages > 0
-      ? `预计采买 ¥${s.estimated_purchase_cost} · 点去看红药丸`
+      ? `按精确克数补料（参考约 ¥${s.estimated_purchase_cost}）`
       : s.low_stock_items > 0
       ? `${s.low_stock_items} 项原料偏低，点击查看`
       : "冰箱原料药丸均为绿色充足 ✓";
@@ -1629,9 +1819,12 @@ function buildCustomerNotifyText(o) {
   const deliveryHint = isDeliveryOrder(o.delivery_type)
     ? `预计 ${o.delivery_date} ${o.delivery_slot} 专送到「${o.delivery_address}」`
     : `请于 ${o.delivery_date} ${o.delivery_slot} 来工作室自提`;
-  const photoHint = o.finished_photo_url
-    ? "刚上传了高清出炉实拍图，点下方专属链接直接就能看到拍立得成品照和实时进度（不用输尾号）～"
-    : "点下方专属链接就能随时免输尾号查看实时制作进度～";
+  let photoHint = "点下方专属链接就能随时免输尾号查看实时制作进度～";
+  if (o.finished_photo_url && !o.balance_confirmed) {
+    photoHint = `刚拍了高清出炉实拍图！点下方专属链接确认颜值与写字无误后，结清剩余尾款 ¥${o.balance_due} 我们就立刻安排${isDeliveryOrder(o.delivery_type) ? "发车送货" : "准备取货"}啦～`;
+  } else if (o.finished_photo_url) {
+    photoHint = "刚上传了高清出炉实拍图，点下方专属链接直接就能看到拍立得成品照和实时进度（不用输尾号）～";
+  }
   const directUrl = buildDirectTrackUrl(o.id);
   return `宝～你的 ${o.size_inch}寸 ${o.flavor_name} 蛋糕目前状态已是【${o.status_label}】啦！${deliveryHint}。${photoHint}\n专属进度链接：${directUrl}（单号：${o.id}）🎂`;
 }
@@ -1640,31 +1833,37 @@ function renderSlimOrderCard(o) {
   const isMcp = o.source === "mcp_dm";
   const nextAction = NEXT_STATUS_ACTION[o.status];
   const expanded = state.expandedOrderIds.has(o.id);
+  const waitingQuote = Boolean(o.needs_quote_confirm && !o.quote_confirmed && o.status !== "cancelled" && o.status !== "completed");
   return `
     <article class="order-card slim ${o.has_allergy_alert ? "has-allergy" : ""}">
-      <!-- 第 1 行：称呼、来源、有参考图提示与当前状态 -->
+      <!-- 第 1 行：称呼、来源、有参考图核价提示与当前状态 -->
       <div class="order-card-top">
         <div class="order-card-summary-meta">
           <strong style="color:var(--text);font-size:14px;">${escapeHtml(o.customer_name)}</strong>
           <span class="source-badge ${isMcp ? "mcp" : ""}">${isMcp ? "🤖 私信AI单" : "📱 小程序"}</span>
           ${
-            o.reference_photo_url
-              ? `<button type="button" class="ref-thumb-chip" data-open-lightbox="${escapeHtml(o.reference_photo_url)}" data-caption="${escapeHtml(o.customer_name)} 的参考样式图">🖼️ 看参考图</button>`
+            waitingQuote
+              ? `<button type="button" class="quote-action-btn" data-open-quote-id="${escapeHtml(o.id)}">🎨 待看图核价</button>`
+              : o.reference_photo_url
+              ? `<button type="button" class="ref-thumb-chip" data-open-lightbox="${escapeHtml(o.reference_photo_url)}" data-caption="${escapeHtml(o.customer_name)} 的参考样式图">🎨 已核价${o.custom_art_fee > 0 ? `(+¥${o.custom_art_fee})` : ""}</button>`
               : ""
           }
           ${
             o.finished_photo_url
-              ? `<button type="button" class="ref-thumb-chip" style="background:#ebfaf1;color:#15794a;border-color:#bce5cd;" data-open-lightbox="${escapeHtml(o.finished_photo_url)}" data-caption="${escapeHtml(o.id)} 出炉成品实拍">📸 已拍成品</button>`
-              : ""
-          }
-          ${
-            o.unread_msg_count > 0
-              ? `<button type="button" class="ref-thumb-chip" style="background:#fdebe6;color:#c23b22;border-color:#f2b6a6;" data-goto-msg-thread="${escapeHtml(o.id)}">💬 ${o.unread_msg_count}条新留言</button>`
+              ? `<button type="button" class="ref-thumb-chip" style="background:#ebfaf1;color:#15794a;border-color:#bce5cd;" data-open-lightbox="${escapeHtml(o.finished_photo_url)}" data-caption="${escapeHtml(o.id)} 出炉成品实拍">📸 已拍成品${o.photo_confirmed ? " · 顾客已验图✓" : " · 待验图"}</button>`
               : ""
           }
           ${
             o.status !== "cancelled"
-              ? `<span class="deposit-pill ${o.deposit_confirmed ? "paid" : "unpaid"}">${o.deposit_confirmed ? "已收定金" : "待核定金"}</span>`
+              ? `<span class="deposit-pill ${o.balance_confirmed ? "paid" : o.deposit_confirmed ? "paid" : "unpaid"}">${
+                  waitingQuote
+                    ? "核价后付定金"
+                    : o.balance_confirmed
+                    ? "已结全款✓"
+                    : o.deposit_confirmed
+                    ? `已付定金·待结尾款¥${o.balance_due}`
+                    : "待核定金"
+                }</span>`
               : ""
           }
         </div>
@@ -1683,9 +1882,11 @@ function renderSlimOrderCard(o) {
 
       <!-- 按需展开的完整详情抽屉（避免默认刷屏杂乱） -->
       <div class="order-details-drawer ${expanded ? "" : "hidden"}">
-        <div>单号：<strong>${escapeHtml(o.id)}</strong> · 尾号 ${escapeHtml(o.customer_phone_tail)} · ¥${o.total_price}（${escapeHtml(o.payment_method_name || "微信转账")}定金 ¥${o.deposit_paid} · 尾款 ¥${o.balance_due ?? (o.total_price - o.deposit_paid)}）</div>
+        <div>单号：<strong>${escapeHtml(o.id)}</strong> · 尾号 ${escapeHtml(o.customer_phone_tail)} · ¥${o.total_price}${
+          o.custom_art_fee > 0 ? `（含造型工费 ¥${o.custom_art_fee}）` : ""
+        }（${escapeHtml(o.payment_method_name || "微信转账")}定金 ¥${o.deposit_paid} · 尾款 ¥${o.balance_due ?? (o.total_price - o.deposit_paid)}）</div>
         <div>📅 ${o.delivery_date}（${getWeekdayLabel(o.delivery_date)}）${escapeHtml(o.delivery_slot)} · ${escapeHtml(o.delivery_type_name)}${o.delivery_address ? `（${escapeHtml(o.delivery_address)}）` : ""}</div>
-        <div>🍦 ${escapeHtml(o.cream_flavor_name || "原味动物奶油")} · 外衣${escapeHtml(o.frosting_color_name)} · ${escapeHtml(o.sweetness_name || "5分减糖")}${o.addon_names?.length ? ` · 配件：${escapeHtml(o.addon_names.join("、"))}` : ""}</div>
+        <div>🍦 ${escapeHtml(o.cream_flavor_name || "原味动物奶油")} · 外衣${escapeHtml(o.frosting_color_name)} · ${escapeHtml(o.sweetness_name || "5分减糖")}${o.addon_names?.length ? ` · 配件：${escapeHtml(o.addon_names.join("、"))}${o.candle_number ? `（蜡烛数字：${escapeHtml(o.candle_number)}）` : ""}` : ""}</div>
         ${o.notes ? `<div>💬 顾客备注：${escapeHtml(o.notes)}</div>` : ""}
         ${
           o.reference_photo_url
@@ -1697,8 +1898,18 @@ function renderSlimOrderCard(o) {
         }
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
           ${
-            o.status !== "cancelled"
+            o.reference_photo_url && o.status !== "cancelled" && o.status !== "completed"
+              ? `<button type="button" class="quote-action-btn" data-open-quote-id="${o.id}">${o.quote_confirmed ? "🎨 调整工费核价" : "🎨 看图核价重算定金"}</button>`
+              : ""
+          }
+          ${
+            o.status !== "cancelled" && !waitingQuote
               ? `<button type="button" class="${o.deposit_confirmed ? "ghost-btn" : "secondary-cta"}" style="padding:5px 10px;font-size:12px;" data-toggle-deposit="${o.id}" data-cur-dep="${o.deposit_confirmed ? "1" : "0"}">${o.deposit_confirmed ? "✓ 已收定金（点撤销）" : `💰 标记已收定金 ¥${o.deposit_paid}`}</button>`
+              : ""
+          }
+          ${
+            o.status !== "cancelled"
+              ? `<button type="button" class="${o.balance_confirmed ? "ghost-btn" : "secondary-cta"}" style="padding:5px 10px;font-size:12px;" data-toggle-balance="${o.id}" data-cur-bal="${o.balance_confirmed ? "1" : "0"}">${o.balance_confirmed ? "✓ 已结尾款（点撤销）" : `💵 标记已结尾款 ¥${o.balance_due}`}</button>`
               : ""
           }
           <button type="button" class="notify-copy-btn" data-copy-notify-id="${o.id}">💬 复制微信通知话术</button>
@@ -1715,12 +1926,15 @@ function renderSlimOrderCard(o) {
         </div>
       </div>
 
-      <!-- 底部精简操作栏：左展开细节，右直接点当前主动作 -->
+      <!-- 底部精简操作栏：左展开细节，右直接私聊/核价/推进 -->
       <div class="order-card-foot">
         <button type="button" class="expand-toggle-btn" data-toggle-expand="${o.id}">
           ${expanded ? "收起详情 ▴" : "展开详情 / 通知 ▾"}
         </button>
         <div class="order-actions">
+          <button type="button" class="chat-order-btn ${o.unread_msg_count > 0 ? "has-unread" : ""}" data-chat-order-id="${escapeHtml(o.id)}" title="直接私聊顾客（沟通缺料、参考图造型或改期）">
+            ${o.unread_msg_count > 0 ? `💬 回复(${o.unread_msg_count})` : "💬 联系顾客"}
+          </button>
           ${
             (o.status === "making" || o.status === "ready") && !o.finished_photo_url
               ? `<button type="button" class="photo-mini-btn" data-upload-photo-id="${o.id}">📸 传成品照</button>`
@@ -1747,7 +1961,6 @@ async function loadMerchantOrders() {
 
   if (state.merchDateFilter === "today_todo") params.set("delivery_date", todayStr);
   else if (state.merchDateFilter === "tomorrow") params.set("delivery_date", tomorrowStr);
-  else if (state.merchDateFilter === "allergy") params.set("allergy_only", "true");
 
   if (statusVal && statusVal !== "all") params.set("status", statusVal);
   if (searchVal) params.set("q", searchVal);
@@ -1762,9 +1975,6 @@ async function loadMerchantOrders() {
       }
     } else if (state.merchDateFilter === "later") {
       orders = orders.filter((o) => o.delivery_date > tomorrowStr && o.status !== "cancelled");
-      orders.sort((a, b) => (a.delivery_date + a.delivery_slot).localeCompare(b.delivery_date + b.delivery_slot));
-    } else if (state.merchDateFilter === "allergy") {
-      orders = orders.filter((o) => o.delivery_date >= todayStr && o.status !== "completed" && o.status !== "cancelled");
       orders.sort((a, b) => (a.delivery_date + a.delivery_slot).localeCompare(b.delivery_date + b.delivery_slot));
     } else if (state.merchDateFilter === "done") {
       orders = orders.filter((o) => o.status === "completed" || o.status === "cancelled");
@@ -1835,6 +2045,48 @@ async function loadMerchantOrders() {
       btn.addEventListener("click", async () => {
         const oid = btn.dataset.advanceId;
         const nextSt = btn.dataset.nextStatus;
+        const found = orders.find((x) => x.id === oid);
+        // accepted -> prepping 见定金才烤胚防跑单提醒（老熟客可点确定放行，防新客跑单白烤胚）
+        if (nextSt === "prepping" && found) {
+          if (found.needs_quote_confirm && !found.quote_confirmed) {
+            if (!confirm(`⚠️ 订单 ${oid} 含参考样式图，尚未完成「看图核价」重算定金！确定跳过核价直接扣料开始备料吗？`)) {
+              return;
+            }
+          } else if (!found.deposit_confirmed) {
+            if (!confirm(`⚠️ 订单 ${oid} 尚未标记收到 30% 定金（¥${found.deposit_paid}），确定直接扣料开始备料吗？（建议见定金再烤胚，老熟客可点确定放行）`)) {
+              return;
+            }
+          }
+        }
+        // making -> ready 出库前弹出 3 秒防呆核对清单（含配送尾款硬门禁）
+        if (nextSt === "ready" && found) {
+          openDispatchCheckModal(found);
+          return;
+        }
+        // ready -> completed 确认送达前若尾款尚未核收，提示一键核收尾款并完成
+        if (nextSt === "completed" && found && !found.balance_confirmed) {
+          if (!confirm(`本单尾款 ¥${found.balance_due} 尚未标记结清，确认已当面收齐尾款并完成交付吗？`)) {
+            return;
+          }
+          btn.disabled = true;
+          try {
+            await apiFetch(`/api/orders/${oid}/balance`, {
+              method: "PATCH",
+              body: JSON.stringify({ confirmed: true, operator: "店主当面收齐" }),
+            });
+            const updated = await apiFetch(`/api/orders/${oid}/status`, {
+              method: "PATCH",
+              body: JSON.stringify({ status: "completed", operator: "店主手动", note: "已收齐尾款并确认交付完成" }),
+            });
+            showToast(`💵 尾款已结清，订单 ${oid} 已完成交付！`, "success");
+            await syncAllData(true);
+            return;
+          } catch (err) {
+            showToast(err.message, "error");
+            btn.disabled = false;
+            return;
+          }
+        }
         btn.disabled = true;
         try {
           const updated = await apiFetch(`/api/orders/${oid}/status`, {
@@ -1879,10 +2131,17 @@ async function loadMerchantOrders() {
       el.addEventListener("click", () => openLightbox(el.dataset.openLightbox, el.dataset.caption));
     });
 
-    listEl.querySelectorAll("[data-goto-msg-thread]").forEach((el) => {
+    listEl.querySelectorAll("[data-chat-order-id]").forEach((el) => {
       el.addEventListener("click", () => {
-        state.selectedThreadKey = el.dataset.gotoMsgThread;
-        switchMerchTab("messages");
+        const found = orders.find((x) => x.id === el.dataset.chatOrderId);
+        if (found) openMerchantOrderChat(found);
+      });
+    });
+
+    listEl.querySelectorAll("[data-open-quote-id]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const found = orders.find((x) => x.id === el.dataset.openQuoteId);
+        if (found) openQuoteConfirmModal(found);
       });
     });
 
@@ -1905,14 +2164,41 @@ async function loadMerchantOrders() {
       });
     });
 
+    listEl.querySelectorAll("[data-toggle-balance]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const oid = btn.dataset.toggleBalance;
+        const nextConfirmed = btn.dataset.curBal !== "1";
+        btn.disabled = true;
+        try {
+          await apiFetch(`/api/orders/${oid}/balance`, {
+            method: "PATCH",
+            body: JSON.stringify({ confirmed: nextConfirmed, operator: "店主手动" }),
+          });
+          showToast(nextConfirmed ? `💵 订单 ${oid} 已标记收齐尾款（全款结清）！` : `已重置 ${oid} 尾款核对状态`, "success");
+          await syncAllData(true);
+        } catch (err) {
+          showToast(err.message, "error");
+          btn.disabled = false;
+        }
+      });
+    });
+
     listEl.querySelectorAll("[data-cancel-id]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const oid = btn.dataset.cancelId;
-        if (!confirm(`确认取消订单 ${oid} 并释放当天档期空位吗？`)) return;
+        const found = orders.find((x) => x.id === oid);
+        const promptText = found?.stock_deducted
+          ? `⚠️ 订单 ${oid} 已进入备料阶段并扣减生鲜库存，取消后生鲜备料不可退回（定金按退改须知协商）。确认取消并释放当天档期吗？`
+          : `确认取消订单 ${oid} 并释放当天档期空位吗？`;
+        if (!confirm(promptText)) return;
         try {
           await apiFetch(`/api/orders/${oid}/status`, {
             method: "PATCH",
-            body: JSON.stringify({ status: "cancelled", operator: "店主手动", note: "与顾客协商取消，释放当天档期" }),
+            body: JSON.stringify({
+              status: "cancelled",
+              operator: "店主手动",
+              note: found?.stock_deducted ? "已进入备料后协商取消（生鲜备料已耗损）" : "与顾客协商取消，释放当天档期",
+            }),
           });
           showToast(`订单 ${oid} 已取消并释放档期`, "warn");
           await syncAllData(true);
@@ -2110,7 +2396,32 @@ async function loadMerchantInventory() {
     const report = await apiFetch(`/api/inventory?target_date=${formatDateOffset(0)}&days_ahead=2`);
     state.inventoryReport = report;
     $("restockWindowDesc").textContent =
-      `统计窗口 ${report.window_start} ~ ${report.window_end}（${report.pending_orders_count} 笔待备料单）· 红药丸急需补货（${report.critical_count} 项），预计采买合计 ¥${report.estimated_purchase_cost}`;
+      `统计窗口 ${report.window_start} ~ ${report.window_end}（${report.pending_orders_count} 笔待备料单）· 红药丸急需补货（${report.critical_count} 项），采购以精确克数为准（参考估算约 ¥${report.estimated_purchase_cost}）`;
+
+    const perishStrip = $("perishableIdleStrip");
+    const idleList = report.perishable_idle_alerts || [];
+    if (perishStrip) {
+      if (idleList.length > 0) {
+        const shortIngName = (nm) =>
+          String(nm || "")
+            .replace(/大台农鲜|手剥金枕|鲜榨|新鲜|低糖手捣|现烤戚风|现烤|果肉/g, "")
+            .trim() || nm;
+        const chipsHtml = idleList
+          .slice(0, 4)
+          .map(
+            (x) =>
+              `<span class="perish-chip">${escapeHtml(shortIngName(x.name))} ${x.stock_qty}${escapeHtml(x.unit)} · ${x.perishable_days}天</span>`
+          )
+          .join("");
+        perishStrip.innerHTML = `
+          <span class="perish-badge">🍋 临期零消耗</span>
+          <div class="perish-chip-list">${chipsHtml}</div>
+          <span class="perish-tip">建议做切块</span>`;
+        perishStrip.classList.remove("hidden");
+      } else {
+        perishStrip.classList.add("hidden");
+      }
+    }
 
     const hero = $("restockHeroBox");
     hero.classList.toggle("all-ok", report.critical_count === 0 && report.low_count === 0);
@@ -2150,7 +2461,7 @@ async function loadMerchantInventory() {
               <span class="muted-text">
                 ${
                   ing.recommended_buy_qty > 0
-                    ? `建议补 <strong style="color:var(--primary)">+${ing.recommended_buy_qty}${escapeHtml(ing.unit)}</strong> (≈¥${ing.estimated_cost})`
+                    ? `建议补 <strong style="color:var(--primary)">+${ing.recommended_buy_qty}${escapeHtml(ing.unit)}</strong> <span style="font-size:11px;">(参考约¥${ing.estimated_cost})</span>`
                     : `安全线 ${ing.safety_threshold}${escapeHtml(ing.unit)} · 状态健康`
                 }
               </span>
@@ -2237,27 +2548,27 @@ async function loadMerchantBrief() {
         </div>
         <div>
           <div class="form-card">
-            <h3>🚨 当日高危忌口红名单（${b.allergy_alerts_count} 单）</h3>
-            <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px;">
-              ${
-                b.allergy_alerts.length
-                  ? b.allergy_alerts
-                      .map(
-                        (a) => `
-                        <div class="allergy-banner">
-                          ${escapeHtml(a.order_id)} · ${escapeHtml(a.customer_name)}（${escapeHtml(a.cake)}）<br/>
-                          忌口：${escapeHtml(a.allergies)}
-                        </div>`
-                      )
-                      .join("")
-                  : `<div class="muted-text">当日暂无特殊过敏/忌口备注</div>`
-              }
-            </div>
-          </div>
-          <div class="form-card">
-            <h3>🛒 当日 BOM 备料补货清单（约 ¥${b.restock_summary.estimated_purchase_cost}）</h3>
+            <h3>🛒 当日 BOM 备料补货清单（以精确克数为准 · 参考约 ¥${b.restock_summary.estimated_purchase_cost}）</h3>
             <div class="logs-list" style="margin-top:10px;">${restockHtml}</div>
           </div>
+          ${
+            (b.restock_summary.perishable_idle_alerts || []).length
+              ? `<div class="form-card" style="margin-top:12px;">
+                   <h3>🍋 临期生鲜余料防损耗（${b.restock_summary.perishable_idle_alerts.length} 项近两日零消耗）</h3>
+                   <div class="logs-list" style="margin-top:8px;">
+                     ${b.restock_summary.perishable_idle_alerts
+                       .map(
+                         (p) => `
+                         <div class="log-row">
+                           <span><strong>${escapeHtml(p.name)}</strong>（剩 ${p.stock_qty}${escapeHtml(p.unit)} · 保质约${p.perishable_days}天）</span>
+                           <span style="color:#a0570a;font-size:12px;">建议切块清仓/主推</span>
+                         </div>`
+                       )
+                       .join("")}
+                   </div>
+                 </div>`
+              : ""
+          }
         </div>
       </div>`;
   } catch (err) {
@@ -2426,17 +2737,21 @@ function generateAtelierDemoPhoto(order) {
 
 // ---------------- 聊天气泡渲染（支持点击放大图片）、售前传图留言、双栏收件箱 & 极简评价页 ----------------
 function renderChatBubbleHtml(m, isMerchantView = false) {
+  const isSelf = isMerchantView ? m.sender_role === "merchant" : m.sender_role === "customer";
+  const sideCls = isSelf ? "self" : "other";
   const senderLabel =
     m.sender_role === "merchant"
       ? isMerchantView
         ? "👩‍🍳 我（店主）"
         : "👩‍🍳 店主回复"
-      : `🙂 ${escapeHtml(m.customer_name || "顾客")}`;
+      : isMerchantView
+      ? `🙂 ${escapeHtml(m.customer_name || "顾客")}`
+      : "🙂 我";
   const imgHtml = m.image_url
     ? `<img class="chat-bubble-img" src="${escapeHtml(m.image_url)}" alt="留言参考图" data-open-lightbox="${escapeHtml(m.image_url)}" data-caption="${escapeHtml(m.customer_name || "顾客")} 发送的参考图" />`
     : "";
   return `
-    <div class="chat-bubble ${m.sender_role}">
+    <div class="chat-bubble ${sideCls}">
       <span class="chat-bubble-meta">${senderLabel} · ${escapeHtml((m.created_at || "").slice(5, 16))}</span>
       ${m.content ? `<span>${escapeHtml(m.content)}</span>` : ""}
       ${imgHtml}
@@ -2563,6 +2878,14 @@ function syncReviewTagStyles() {
   });
 }
 
+function renderReviewPhotoDraftUi() {
+  const src = state.reviewDraft.photo_data_url || state.reviewDraft.existing_photo_url || "";
+  const hasImg = Boolean(src);
+  $("reviewPhotoEmpty")?.classList.toggle("hidden", hasImg);
+  $("reviewPhotoPreviewWrap")?.classList.toggle("hidden", !hasImg);
+  if (hasImg && $("reviewPhotoPreviewImg")) $("reviewPhotoPreviewImg").src = src;
+}
+
 function openReviewModal(order) {
   state.reviewOrder = order;
   const existing = order.review;
@@ -2572,14 +2895,298 @@ function openReviewModal(order) {
     visual_rating: existing?.visual_rating || 5,
     delivery_rating: existing?.delivery_rating || 5,
     tags: existing?.tags ? [...existing.tags] : [],
+    photo_data_url: "",
+    existing_photo_url: existing?.photo_url || "",
   };
   $("reviewModalTitle").textContent = existing ? "⭐ 修改收货评价" : "⭐ 确认收货并评价";
   $("reviewModalSub").textContent = `${order.id} · ${order.size_inch}寸 ${order.flavor_name}`;
   $("inputReviewComment").value = existing?.comment || "";
   $("chkReviewAnon").checked = Boolean(existing?.is_anonymous);
+  if ($("inputReviewPhoto")) $("inputReviewPhoto").value = "";
   renderReviewStarPickers();
   syncReviewTagStyles();
+  renderReviewPhotoDraftUi();
   $("reviewModal").classList.remove("hidden");
+}
+
+async function loadPublicReviews() {
+  try {
+    const data = await apiFetch("/api/public/reviews?limit=20");
+    state.publicReviews = data;
+    const topBtn = $("btnOpenPublicReviews");
+    if (!topBtn) return;
+    if (!data.total_reviews) {
+      topBtn.classList.add("hidden");
+      return;
+    }
+    if ($("topReviewScore")) $("topReviewScore").textContent = Number(data.avg_rating || 5).toFixed(1);
+    topBtn.classList.remove("hidden");
+  } catch {
+    // 忽略口碑入口偶发加载失败，不影响下单主流程
+  }
+}
+
+function renderPublicReviewsModalContent() {
+  const data = state.publicReviews;
+  if (!data) return;
+
+  $("publicReviewsHeaderStats").innerHTML = `
+    <div>
+      <strong style="color:#d98218;font-size:16px;">★${Number(data.avg_rating || 5).toFixed(1)}</strong>
+      <span style="margin-left:6px;font-weight:700;">好评率 ${data.good_rate}% · 共 ${data.total_reviews} 条脱敏实评</span>
+    </div>
+    <div>${(data.top_tags || []).map((t) => `<span class="review-tag-pill">${escapeHtml(t)}</span>`).join("")}</div>`;
+
+  const allList = data.reviews || [];
+  const goodList = allList.filter((r) => !r.is_improve);
+  const improveList = allList.filter((r) => r.is_improve);
+  const photoList = allList.filter((r) => Boolean(r.photo_url));
+
+  const tabs = [
+    { key: "all", label: `全部 (${allList.length})` },
+    { key: "good", label: `好评 (${goodList.length})` },
+    { key: "improve", label: `中差评 (${improveList.length})` },
+    { key: "photo", label: `有图 (${photoList.length})` },
+  ];
+  const tabWrap = $("publicReviewFilterTabs");
+  tabWrap.innerHTML = tabs
+    .map(
+      (t) =>
+        `<button type="button" class="cat-pill ${state.publicReviewFilter === t.key ? "active" : ""}" data-pub-rfilter="${t.key}">${escapeHtml(t.label)}</button>`
+    )
+    .join("");
+  tabWrap.querySelectorAll("[data-pub-rfilter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.publicReviewFilter = btn.dataset.pubRfilter;
+      renderPublicReviewsModalContent();
+    });
+  });
+
+  const visible =
+    state.publicReviewFilter === "good"
+      ? goodList
+      : state.publicReviewFilter === "improve"
+      ? improveList
+      : state.publicReviewFilter === "photo"
+      ? photoList
+      : allList;
+
+  const listEl = $("publicReviewsModalList");
+  listEl.innerHTML = visible.length
+    ? visible
+        .map((r) => {
+          const stars = "★".repeat(r.rating) + "☆".repeat(5 - r.rating);
+          return `
+            <article class="public-review-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <div>
+                  <strong>${escapeHtml(r.display_name)}</strong>
+                  <span class="muted-text" style="font-size:11.5px;margin-left:6px;">${escapeHtml(r.cake_summary)}</span>
+                </div>
+                <span style="color:#e99a1e;font-size:13px;">${stars}</span>
+              </div>
+              ${r.tags?.length ? `<div>${r.tags.map((t) => `<span class="review-tag-pill ${IMPROVE_TAGS_SET.has(t) ? "warn" : ""}">${escapeHtml(t)}</span>`).join("")}</div>` : ""}
+              <div>${escapeHtml(r.comment || "（买家默认好评）")}</div>
+              ${
+                r.photo_url
+                  ? `<div><img class="review-buyer-photo" src="${escapeHtml(r.photo_url)}" alt="买家秀实拍" data-open-lightbox="${escapeHtml(r.photo_url)}" data-caption="${escapeHtml(r.display_name)} 的买家秀" /></div>`
+                  : ""
+              }
+              ${
+                r.merchant_reply
+                  ? `<div class="merchant-reply-quote"><strong>👩‍🍳 店铺回复：</strong>${escapeHtml(r.merchant_reply)}</div>`
+                  : ""
+              }
+              <div class="muted-text" style="font-size:11px;">${escapeHtml(r.created_date)}</div>
+            </article>`;
+        })
+        .join("")
+    : `<div class="empty-state" style="padding:20px;">当前分类下暂无评价</div>`;
+
+  listEl.querySelectorAll("[data-open-lightbox]").forEach((el) => {
+    el.addEventListener("click", () => openLightbox(el.dataset.openLightbox, el.dataset.caption));
+  });
+}
+
+function openPublicReviewsModal() {
+  if (!state.publicReviews) return;
+  state.publicReviewFilter = "all";
+  renderPublicReviewsModalContent();
+  $("publicReviewsModal").classList.remove("hidden");
+}
+
+function updateQuoteLivePreview() {
+  const ord = state.quoteOrder;
+  const preview = $("quoteLivePreview");
+  if (!ord || !preview) return;
+  const basePrice = Number(ord.base_recipe_price ?? (ord.total_price - (ord.custom_art_fee || 0)));
+  const raw = $("inputArtFee").value.trim();
+  const fee = raw === "" ? 0 : Number(raw);
+  if (Number.isNaN(fee) || fee < 0) {
+    preview.className = "restock-live-preview warn";
+    preview.textContent = "请输入大于等于 0 的造型工费金额";
+    return;
+  }
+  const newTotal = Number((basePrice + fee).toFixed(2));
+  const newDeposit = Math.floor(newTotal * 0.3);
+  const newBalance = Number((newTotal - newDeposit).toFixed(2));
+  preview.className = "restock-live-preview";
+  preview.innerHTML = `基础配方 ¥${basePrice} + 造型工费 ¥${fee} = <strong>最终总价 ¥${newTotal}</strong> · 重算 30% 定金 <strong style="color:var(--primary);">¥${newDeposit}</strong>（尾款 ¥${newBalance}）`;
+}
+
+function openQuoteConfirmModal(order) {
+  state.quoteOrder = order;
+  const basePrice = Number(order.base_recipe_price ?? (order.total_price - (order.custom_art_fee || 0)));
+  $("quoteModalTitle").textContent = `🎨 看图核价 · ${order.customer_name}`;
+  $("quoteModalSub").textContent = `${order.id} · ${order.size_inch}寸 ${order.flavor_name}（基础配方价 ¥${basePrice}）`;
+  $("quoteModalRefWrap").innerHTML = order.reference_photo_url
+    ? `<img src="${escapeHtml(order.reference_photo_url)}" alt="顾客参考图" id="quoteRefImgThumb" />
+       <div style="font-size:12px;line-height:1.5;">
+         <strong>顾客上传的参考样式图</strong>（点击图片可放大细看）<br/>
+         <span class="muted-text">根据手绘/立体难度填写造型工费；若造型做不了，可点左下角直接私聊沟通</span>
+       </div>`
+    : `<div class="muted-text" style="font-size:12px;">该订单未附参考图，可直接核定额外工费</div>`;
+  $("quoteRefImgThumb")?.addEventListener("click", () => {
+    if (order.reference_photo_url) openLightbox(order.reference_photo_url, `${order.customer_name} 的参考样式图`);
+  });
+  $("inputArtFee").value = order.quote_confirmed ? String(order.custom_art_fee || 0) : "";
+  $("inputQuoteNote").value = "";
+  updateQuoteLivePreview();
+  $("quoteConfirmModal").classList.remove("hidden");
+  setTimeout(() => $("inputArtFee").focus(), 40);
+}
+
+async function openMerchantOrderChat(order) {
+  state.msgFilter = "all";
+  $("msgFilterTabs")?.querySelectorAll("[data-mfilter]").forEach((b) => b.classList.toggle("active", b.dataset.mfilter === "all"));
+  if ($("inputMsgSearch")) $("inputMsgSearch").value = "";
+  state.draftOrderThread = {
+    thread_key: order.id,
+    order_id: order.id,
+    customer_name: order.customer_name,
+    thread_type: "order",
+    order_summary: `${order.size_inch}寸 ${order.flavor_name} · ${order.delivery_date}`,
+    unread_count: 0,
+    last_message: "点击下方输入首条私聊消息给顾客…",
+    last_sender_role: "merchant",
+    last_time: new Date().toISOString().slice(0, 16).replace("T", " "),
+    messages: [],
+    is_draft: true,
+  };
+  state.selectedThreadKey = order.id;
+  switchMerchTab("messages");
+  setTimeout(() => $("inputMerchChatReply")?.focus(), 180);
+}
+
+function openDispatchCheckModal(order) {
+  state.dispatchOrder = order;
+  $("dispatchModalTitle").textContent = `📦 出库 3 秒防呆核对 · ${order.customer_name}`;
+  $("dispatchModalSub").textContent = `${order.id} · ${order.size_inch}寸 ${order.flavor_name}（${order.delivery_type_name}）`;
+
+  const items = [];
+  if (order.allergies) {
+    items.push({
+      danger: true,
+      text: `🚨 高危忌口零交叉复核：${order.allergies}`,
+    });
+  }
+  items.push({
+    danger: false,
+    text: order.card_text
+      ? `✍️ 贺卡写字无错字/漏字：「${order.card_text}」`
+      : "✍️ 本单无写字牌（已确认）",
+  });
+  if (order.addon_names?.length) {
+    const addonTxt = order.addon_names.join("、") + (order.candle_number ? `（金色数字蜡烛：${order.candle_number}）` : "");
+    items.push({
+      danger: false,
+      text: `🎀 配件齐备不漏装：${addonTxt}`,
+    });
+  }
+  if (order.reference_photo_url) {
+    items.push({
+      danger: false,
+      text: "🎨 已对照顾客参考样式图检查造型与配色",
+    });
+  }
+  items.push({
+    danger: false,
+    text: isDeliveryOrder(order.delivery_type)
+      ? `🧊 同城专送防护：防滑底托 + 双冰袋 + 餐具已装盒（地址：${order.delivery_address}）`
+      : "🛍️ 到店自提包材：餐具、刀叉已装齐，准备平稳交付",
+  });
+
+  $("dispatchChecklistBox").innerHTML = items
+    .map(
+      (it) => `
+      <label class="dispatch-check-item ${it.danger ? "danger" : ""}">
+        <input type="checkbox" checked />
+        <span>${escapeHtml(it.text)}</span>
+      </label>`
+    )
+    .join("");
+
+  const warnBox = $("dispatchPhotoWarnBox");
+  if (!order.finished_photo_url) {
+    warnBox.innerHTML = `
+      <span>📸 <strong>还未拍出炉实拍图</strong>（建议先发给顾客看图确认，再收尾款发车）</span>
+      <button type="button" id="btnDispatchGoPhoto" class="secondary-cta" style="padding:5px 10px;font-size:12px;">先去拍成品照</button>`;
+    warnBox.classList.remove("hidden");
+    $("btnDispatchGoPhoto").addEventListener("click", () => {
+      $("dispatchCheckModal").classList.add("hidden");
+      openPhotoUploadModal(order);
+    });
+  } else {
+    warnBox.innerHTML = `
+      <span style="color:#1c6b42;">✓ 已拍出炉留证照${order.photo_confirmed ? "，且顾客已验图确认无误！" : "（已同步顾客端验图）"}</span>`;
+    warnBox.classList.remove("hidden");
+  }
+
+  // 尾款门禁核收条：同城专送单未收尾款强制拦停，弹窗内支持一键核收并立即解锁放行！
+  const balBox = $("dispatchBalanceGateBox");
+  const confirmBtn = $("btnConfirmDispatch");
+  const isDeliv = isDeliveryOrder(order.delivery_type);
+  if (order.balance_confirmed) {
+    balBox.className = "dispatch-balance-box ok";
+    balBox.innerHTML = `<span>💵 尾款 ¥${order.balance_due} 已核收（全款 ¥${order.total_price} 结清，可放心交付）</span>`;
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = "✓ 核对无误，打包待交付";
+  } else if (isDeliv) {
+    balBox.className = "dispatch-balance-box blocked";
+    balBox.innerHTML = `
+      <span>🚨 <strong>必须收完尾款才送货</strong>：本单尾款 <strong>¥${order.balance_due}</strong> 尚未核收</span>
+      <button type="button" id="btnDispatchMarkBalance" class="primary-cta" style="padding:5px 11px;font-size:12px;">💵 已收尾款 ¥${order.balance_due}，立即核收</button>`;
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = "请先核收尾款后发车";
+  } else {
+    balBox.className = "dispatch-balance-box warn";
+    balBox.innerHTML = `
+      <span>💵 自提尾款 <strong>¥${order.balance_due}</strong> 待结（可让顾客看图后先转，或到店当面付）</span>
+      <button type="button" id="btnDispatchMarkBalance" class="secondary-cta" style="padding:5px 10px;font-size:12px;">💵 标记已结尾款</button>`;
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = "✓ 核对无误，打包待自提";
+  }
+  balBox.classList.remove("hidden");
+
+  $("btnDispatchMarkBalance")?.addEventListener("click", async () => {
+    const bBtn = $("btnDispatchMarkBalance");
+    bBtn.disabled = true;
+    bBtn.textContent = "核收中...";
+    try {
+      const updated = await apiFetch(`/api/orders/${order.id}/balance`, {
+        method: "PATCH",
+        body: JSON.stringify({ confirmed: true, operator: "店主发车前核收" }),
+      });
+      showToast(`💵 已核收尾款 ¥${order.balance_due}（全款结清），现在可放行发车！`, "success");
+      await syncAllData(true);
+      openDispatchCheckModal(updated);
+    } catch (err) {
+      showToast(err.message, "error");
+      bBtn.disabled = false;
+    }
+  });
+
+  $("dispatchCheckModal").classList.remove("hidden");
 }
 
 // 商家独立页 1：「💬 留言」微信式双栏收件箱
@@ -2662,7 +3269,9 @@ async function selectMerchantThread(tkey) {
     </div>
     <span class="muted-text" style="font-size:12px;">${escapeHtml(thread.order_summary)}</span>
   `;
-  histEl.innerHTML = thread.messages.map((m) => renderChatBubbleHtml(m, true)).join("");
+  histEl.innerHTML = thread.messages.length
+    ? thread.messages.map((m) => renderChatBubbleHtml(m, true)).join("")
+    : `<div class="empty-state" style="padding:26px 12px;">暂未与 ${escapeHtml(thread.customer_name)} 沟通过，可以直接在下方发文字或图片私聊（如缺料、核价、造型沟通），对方进度页实时可见～</div>`;
   histEl.querySelectorAll("[data-open-lightbox]").forEach((el) => {
     el.addEventListener("click", () => openLightbox(el.dataset.openLightbox, el.dataset.caption));
   });
@@ -2674,7 +3283,13 @@ async function selectMerchantThread(tkey) {
 
 async function loadMerchantMessages() {
   try {
-    state.msgThreads = await apiFetch("/api/merchant/messages");
+    const fetched = await apiFetch("/api/merchant/messages");
+    if (state.draftOrderThread && !fetched.some((t) => t.thread_key === state.draftOrderThread.thread_key)) {
+      state.msgThreads = [state.draftOrderThread, ...fetched];
+    } else {
+      state.draftOrderThread = null;
+      state.msgThreads = fetched;
+    }
     renderMerchantThreadSidebar();
     if (state.selectedThreadKey) {
       await selectMerchantThread(state.selectedThreadKey);
@@ -2715,6 +3330,7 @@ async function sendMerchantChatReply() {
     });
     $("inputMerchChatReply").value = "";
     state.merchChatDraftPhoto = "";
+    if (state.draftOrderThread?.thread_key === tkey) state.draftOrderThread = null;
     $("inputMerchChatPhoto").value = "";
     renderMerchChatDraftUi();
     showToast("已回复顾客，消息已同步至顾客端！", "success");
@@ -2813,10 +3429,19 @@ async function loadMerchantReviews() {
                 : ""
             }
             <div class="review-comment-plain">${escapeHtml(rv.comment || "（顾客仅打星，未填写文字）")}</div>
+            ${
+              rv.photo_url
+                ? `<div><img class="review-buyer-photo" src="${escapeHtml(rv.photo_url)}" alt="顾客买家秀" data-open-lightbox="${escapeHtml(rv.photo_url)}" data-caption="${escapeHtml(rv.display_name)} 的买家秀" /></div>`
+                : ""
+            }
             ${replyBlockHtml}
           </article>`;
       })
       .join("");
+
+    revListEl.querySelectorAll("[data-open-lightbox]").forEach((el) => {
+      el.addEventListener("click", () => openLightbox(el.dataset.openLightbox, el.dataset.caption));
+    });
 
     revListEl.querySelectorAll("[data-edit-rev-reply]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -2919,6 +3544,7 @@ async function syncAllData(silent = false) {
     state.summary = summary;
     renderCalendar();
     renderMerchantSummary();
+    await loadPublicReviews();
     await refreshQuoteAndGuard();
 
     if (state.role === "merchant") {
@@ -3046,6 +3672,7 @@ async function bootstrap() {
     state.form.reference_image_data_url = "";
     $("inputRefPhotoFile").value = "";
     renderRefPhotoUi();
+    refreshQuoteAndGuard();
   });
   $("refPhotoPreviewImg").addEventListener("click", () => {
     if (state.form.reference_image_data_url) openLightbox(state.form.reference_image_data_url, "已选参考样式图");
@@ -3056,9 +3683,102 @@ async function bootstrap() {
     try {
       state.form.reference_image_data_url = await compressImageFileToDataUrl(file);
       renderRefPhotoUi();
-      showToast("🖼️ 参考样式图已上传，下单后店主可直接查看！", "success");
+      refreshQuoteAndGuard();
+      showToast("🖼️ 参考样式图已上传（复杂造型以店主看图核价为准）", "success");
     } catch (err) {
       showToast(err.message, "error");
+    }
+  });
+
+  // 顾客端顶栏口碑按钮与数字蜡烛输入事件
+  $("btnOpenPublicReviews")?.addEventListener("click", openPublicReviewsModal);
+  $("btnClosePublicReviews")?.addEventListener("click", () => $("publicReviewsModal").classList.add("hidden"));
+  $("publicReviewsModal")?.addEventListener("click", (e) => {
+    if (e.target === $("publicReviewsModal")) $("publicReviewsModal").classList.add("hidden");
+  });
+
+  // 商家看图核价重算定金弹窗事件
+  $("btnCloseQuoteModal")?.addEventListener("click", () => $("quoteConfirmModal").classList.add("hidden"));
+  $("inputArtFee")?.addEventListener("input", updateQuoteLivePreview);
+  document.querySelectorAll("[data-art-fee]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if ($("inputArtFee")) $("inputArtFee").value = btn.dataset.artFee;
+      updateQuoteLivePreview();
+    });
+  });
+  $("btnQuoteChatCustomer")?.addEventListener("click", () => {
+    const ord = state.quoteOrder;
+    $("quoteConfirmModal").classList.add("hidden");
+    if (ord) openMerchantOrderChat(ord);
+  });
+  $("btnSaveQuoteConfirm")?.addEventListener("click", async () => {
+    const ord = state.quoteOrder;
+    if (!ord) return;
+    const raw = $("inputArtFee").value.trim();
+    const fee = raw === "" ? 0 : Number(raw);
+    if (Number.isNaN(fee) || fee < 0) {
+      showToast("请输入合法的造型工费（0 或正数）", "warn");
+      $("inputArtFee").focus();
+      return;
+    }
+    const btn = $("btnSaveQuoteConfirm");
+    btn.disabled = true;
+    btn.textContent = "保存中...";
+    try {
+      const updated = await apiFetch(`/api/orders/${ord.id}/quote`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          art_fee: fee,
+          note: $("inputQuoteNote").value.trim(),
+          operator: "店主核价",
+        }),
+      });
+      $("quoteConfirmModal").classList.add("hidden");
+      showToast(`🎨 核价完成！总价 ¥${updated.total_price}，已重算 30% 定金 ¥${updated.deposit_paid}`, "success");
+      await syncAllData(true);
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "✓ 确认核价并重算定金";
+    }
+  });
+  $("inputCandleNumber")?.addEventListener("input", (e) => {
+    state.form.candle_number = e.target.value.trim();
+  });
+  document.querySelectorAll("[data-candle-num]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const val = btn.dataset.candleNum;
+      if ($("inputCandleNumber")) $("inputCandleNumber").value = val;
+      state.form.candle_number = val;
+    });
+  });
+
+  // 商家 3 秒出库防呆核对弹窗事件
+  $("btnCancelDispatch")?.addEventListener("click", () => $("dispatchCheckModal").classList.add("hidden"));
+  $("btnConfirmDispatch")?.addEventListener("click", async () => {
+    const ord = state.dispatchOrder;
+    if (!ord) return;
+    const btn = $("btnConfirmDispatch");
+    btn.disabled = true;
+    btn.textContent = "更新中...";
+    try {
+      const updated = await apiFetch(`/api/orders/${ord.id}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          status: "ready",
+          operator: "店主手动",
+          note: "已完成出库防呆核对（写字/配件/忌口/保冷包材），装盒待交付",
+        }),
+      });
+      $("dispatchCheckModal").classList.add("hidden");
+      showToast(`📦 订单 ${ord.id} 已核对完成并进入「${updated.status_label}」！`, "success");
+      await syncAllData(true);
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "✓ 核对无误，打包待交付";
     }
   });
 
@@ -3097,9 +3817,11 @@ async function bootstrap() {
       preset_code: "",
       frosting_color: "ivory",
       addons: [],
+      candle_number: "",
       card_text: "",
       allergies: "",
       reference_image_data_url: "",
+      payment_method: "wechat",
       hasCoated: false,
     };
     state.activeFillingSlot = 0;
@@ -3124,6 +3846,8 @@ async function bootstrap() {
     $("inputPhoneTail").value = "";
     $("inputNotes").value = "";
     $("inputRefPhotoFile").value = "";
+    if ($("inputCandleNumber")) $("inputCandleNumber").value = "";
+    $("candleNumberWrap")?.classList.add("hidden");
     $("btnPeekFilling").classList.remove("peeking");
     $("btnPeekFilling").textContent = "🔪 切面";
     syncAllergyChipStyles();
@@ -3192,8 +3916,8 @@ async function bootstrap() {
       `订单号：${o.id}\n` +
       `定制：${o.size_inch}寸 ${o.flavor_name}（${o.cream_flavor_name} / ${o.frosting_color_name} / ${o.sweetness_name}）\n` +
       `交付：${o.delivery_date} ${o.delivery_slot}（${o.delivery_type_name}${o.delivery_address ? `：${o.delivery_address}` : ""}）\n` +
-      `写字：${o.card_text || "无"} | 忌口：${o.allergies || "无"}\n` +
-      `总价：¥${o.total_price}（定金 ¥${o.deposit_paid}${o.delivery_type === "delivery_far" ? " · 闪送运费另结" : ""}）\n` +
+      `写字：${o.card_text || "无"}${o.candle_number ? ` | 数字蜡烛：${o.candle_number}` : ""} | 忌口：${o.allergies || "无"}\n` +
+      `${o.needs_quote_confirm ? "基础预估价" : "总价"}：¥${o.total_price}（定金 ¥${o.deposit_paid}${o.delivery_type === "delivery_far" ? " · 闪送运费另结" : ""}${o.needs_quote_confirm ? " · 含参考图以店主核价为准" : ""}）\n` +
       `专属免密查单链接：${directUrl}`;
     try {
       await navigator.clipboard.writeText(text);
@@ -3277,9 +4001,26 @@ async function bootstrap() {
     });
   });
 
-  // 顾客收货后评价弹窗事件
+  // 顾客收货后评价弹窗事件（支持可选买家秀照片）
   $("btnCloseReviewModal").addEventListener("click", () => $("reviewModal").classList.add("hidden"));
   $("btnCancelReview").addEventListener("click", () => $("reviewModal").classList.add("hidden"));
+  $("btnPickReviewPhoto")?.addEventListener("click", () => $("inputReviewPhoto").click());
+  $("btnClearReviewPhoto")?.addEventListener("click", () => {
+    state.reviewDraft.photo_data_url = "";
+    state.reviewDraft.existing_photo_url = "";
+    if ($("inputReviewPhoto")) $("inputReviewPhoto").value = "";
+    renderReviewPhotoDraftUi();
+  });
+  $("inputReviewPhoto")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      state.reviewDraft.photo_data_url = await compressImageFileToDataUrl(file);
+      renderReviewPhotoDraftUi();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
   document.querySelectorAll("#reviewTagGroup [data-rev-tag]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const tag = btn.dataset.revTag;
@@ -3305,6 +4046,7 @@ async function bootstrap() {
           tags: state.reviewDraft.tags,
           comment: $("inputReviewComment").value.trim(),
           is_anonymous: $("chkReviewAnon").checked,
+          photo_data_url: state.reviewDraft.photo_data_url || "",
         }),
       });
       $("reviewModal").classList.add("hidden");
@@ -3405,9 +4147,9 @@ async function bootstrap() {
       return;
     }
     const text =
-      `【焙单助手 · 采购补货清单】\n` +
-      list.map((i, idx) => `${idx + 1}. ${i.name}：建议买 ${i.recommended_buy_qty}${i.unit}（现有${i.current_stock}，待做需${i.needed_qty}，约¥${i.estimated_cost}）`).join("\n") +
-      `\n预计合计：¥${state.inventoryReport.estimated_purchase_cost}`;
+      `【焙单助手 · 采购补货清单（以精确克数/个数为准）】\n` +
+      list.map((i, idx) => `${idx + 1}. ${i.name}：建议买 ${i.recommended_buy_qty}${i.unit}（现有${i.current_stock}，待做需${i.needed_qty}）`).join("\n") +
+      `\n参考估算合计：约 ¥${state.inventoryReport.estimated_purchase_cost}（鲜果因城市与季节波动，请以实际采买为准）`;
     try {
       await navigator.clipboard.writeText(text);
       showToast("采购清单已复制到剪贴板！", "success");
