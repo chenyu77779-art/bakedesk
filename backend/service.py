@@ -10,7 +10,7 @@ import json
 import math
 import os
 import urllib.request
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +20,7 @@ from .config import (
     CAKE_HEIGHT_RULES,
     CREAM_FLAVOR_RULES,
     DEFAULT_DAILY_MAX_CAPACITY,
+    DEFAULT_SLOT_MAX_CAPACITY,
     DELIVERY_LEGACY_ALIAS,
     DELIVERY_RULES,
     DELIVERY_SLOTS,
@@ -28,11 +29,13 @@ from .config import (
     FROSTING_COLORS,
     INGREDIENT_CATEGORIES,
     INGREDIENT_CATEGORY_MAP,
+    INGREDIENT_PERISHABLE_MAP,
     ORDER_STATUS_FLOW,
     ORDER_STATUS_MAP,
     PRESET_COMBOS,
     PRESET_COMBO_MAP,
     SIZE_RULES,
+    SLOT_CUTOFF_HOURS,
     SPONGE_RULES,
     STOCK_DEDUCTED_STATUSES,
     SWEETNESS_RULES,
@@ -58,6 +61,7 @@ def get_catalog() -> dict[str, Any]:
             {
                 "size_inch": k,
                 "label": v["label"],
+                "size_ref": v.get("size_ref", v["label"]),
                 "base_price": v["base_price"],
                 "capacity_cost": v["capacity_cost"],
             }
@@ -152,6 +156,7 @@ def get_catalog() -> dict[str, Any]:
         ],
         "ingredient_categories": list(INGREDIENT_CATEGORIES),
         "delivery_slots": list(DELIVERY_SLOTS),
+        "slot_max_capacity": DEFAULT_SLOT_MAX_CAPACITY,
         "status_flow": list(ORDER_STATUS_FLOW),
     }
 
@@ -405,9 +410,10 @@ def check_daily_capacity(
     delivery_date: str,
     size_inch: int | None = None,
     cake_height: str = "standard",
+    delivery_slot: str | None = None,
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """查询指定日期的产能占用、剩余容量与是否允许接新单（防爆单核心校验）。"""
+    """查询指定日期的全天与分时段产能占用、剩余容量与是否允许接新单（双层防爆单核心校验）。"""
     _validate_date_str(delivery_date)
     init_db(db_path)
 
@@ -434,8 +440,44 @@ def check_daily_capacity(
     usage_ratio = round(used_points / max_points, 3) if max_points > 0 else 1.0
 
     slot_counts = {slot: 0 for slot in DELIVERY_SLOTS}
+    slot_used_points = {slot: 0.0 for slot in DELIVERY_SLOTS}
     for r in rows:
-        slot_counts[r["delivery_slot"]] = slot_counts.get(r["delivery_slot"], 0) + 1
+        sl = r["delivery_slot"]
+        slot_counts[sl] = slot_counts.get(sl, 0) + 1
+        slot_used_points[sl] = round(slot_used_points.get(sl, 0.0) + float(r["capacity_cost"]), 2)
+
+    now_dt = datetime.now()
+    is_today = delivery_date == now_dt.date().isoformat()
+    slot_details: list[dict[str, Any]] = []
+    slot_detail_map: dict[str, dict[str, Any]] = {}
+    for slot in DELIVERY_SLOTS:
+        s_used = round(slot_used_points.get(slot, 0.0), 2)
+        s_max = float(DEFAULT_SLOT_MAX_CAPACITY)
+        s_rem = round(max(0.0, s_max - s_used), 2)
+        cutoff_h = SLOT_CUTOFF_HOURS.get(slot, 24)
+        is_past = bool(is_today and now_dt.hour >= cutoff_h)
+        if is_past:
+            s_level, s_label = "past", "已截单"
+        elif s_rem <= 0:
+            s_level, s_label = "full", "已约满"
+        elif s_rem < 1.0:
+            s_level, s_label = "tight", "仅余4寸"
+        elif s_used >= s_max * 0.6:
+            s_level, s_label = "tight", "余位紧张"
+        else:
+            s_level, s_label = "available", "可约"
+        info = {
+            "slot": slot,
+            "order_count": slot_counts.get(slot, 0),
+            "used_points": s_used,
+            "max_points": s_max,
+            "remaining_points": s_rem,
+            "is_past": is_past,
+            "load_level": s_level,
+            "load_label": s_label,
+        }
+        slot_details.append(info)
+        slot_detail_map[slot] = info
 
     if remaining_points <= 0:
         load_level = "full"
@@ -469,6 +511,8 @@ def check_daily_capacity(
         "human_slot_hint": human_slot_hint,
         "note": cap_note,
         "slot_counts": slot_counts,
+        "slot_max_points": DEFAULT_SLOT_MAX_CAPACITY,
+        "slot_details": slot_details,
     }
 
     if size_inch is not None:
@@ -476,16 +520,43 @@ def check_daily_capacity(
             raise ValueError(f"不支持的尺寸：{size_inch} 寸，可选：4 / 6 / 8")
         ht = cake_height if cake_height in CAKE_HEIGHT_RULES else "standard"
         needed = round(SIZE_RULES[size_inch]["capacity_cost"] + CAKE_HEIGHT_RULES[ht]["capacity_extra"], 2)
-        can_accept = (used_points + needed) <= max_points + 1e-9
+        day_can_accept = (used_points + needed) <= max_points + 1e-9
+
+        slot_can_accept = True
+        slot_block_reason = ""
+        if delivery_slot and delivery_slot in slot_detail_map:
+            sd = slot_detail_map[delivery_slot]
+            result["requested_slot"] = delivery_slot
+            result["slot_remaining_points"] = sd["remaining_points"]
+            alt_slots = [
+                x["slot"]
+                for x in slot_details
+                if x["slot"] != delivery_slot and not x["is_past"] and x["remaining_points"] + 1e-9 >= needed
+            ]
+            alt_hint = f"，可改选：{' / '.join(alt_slots)}" if alt_slots else "，建议换一天预约"
+            if sd["is_past"]:
+                slot_can_accept = False
+                slot_block_reason = f"时段已截单拦截：今日「{delivery_slot}」已过现烤截单时间{alt_hint}～"
+            elif (sd["used_points"] + needed) > sd["max_points"] + 1e-9:
+                slot_can_accept = False
+                slot_block_reason = (
+                    f"时段档期已满拦截：{delivery_date}「{delivery_slot}」手作名额已满"
+                    f"（避免单时段扎堆赶工影响出品）{alt_hint}～"
+                )
+
+        can_accept = day_can_accept and slot_can_accept
         result["requested_size_inch"] = size_inch
         result["requested_capacity_cost"] = needed
         result["can_accept"] = can_accept
         if can_accept:
-            result["reason"] = f"当天档期可约，预计接单负荷 {min(100, int(round(((used_points + needed) / max_points) * 100)))}%。"
-        elif remaining_points >= 0.5:
-            result["reason"] = f"档期已满拦截：{delivery_date} 当天快约满啦，目前仅余 4 寸迷你款空位，建议换一天或改选 4 寸哦～"
+            result["reason"] = f"当天及所选时段档期均可约，预计全天接单负荷 {min(100, int(round(((used_points + needed) / max_points) * 100)))}%。"
+        elif not day_can_accept:
+            if remaining_points >= 0.5:
+                result["reason"] = f"档期已满拦截：{delivery_date} 当天快约满啦，目前仅余 4 寸迷你款空位，建议换一天或改选 4 寸哦～"
+            else:
+                result["reason"] = f"档期已满拦截：{delivery_date} 当天手作档期已约满，请换其他可约日期哦～"
         else:
-            result["reason"] = f"档期已满拦截：{delivery_date} 当天手作档期已约满，请换其他可约日期哦～"
+            result["reason"] = slot_block_reason
 
     return result
 
@@ -567,10 +638,17 @@ def check_capacity_and_stock(
     preset_code: str | None = None,
     cake_height: str = "standard",
     cream_flavor: str = "classic_milk",
+    delivery_slot: str | None = None,
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """同时核查指定日期是否爆单，以及叠加本单自由搭配 BOM 后冰箱库存是否够用。"""
-    cap = check_daily_capacity(delivery_date, size_inch=size_inch, cake_height=cake_height, db_path=db_path)
+    """同时核查指定日期与时段是否爆单，以及叠加本单自由搭配 BOM 后冰箱库存是否够用。"""
+    cap = check_daily_capacity(
+        delivery_date,
+        size_inch=size_inch,
+        cake_height=cake_height,
+        delivery_slot=delivery_slot,
+        db_path=db_path,
+    )
     new_bom = calculate_recipe_bom(
         size_inch,
         sponge_code=sponge_code,
@@ -679,6 +757,15 @@ def _row_to_order_dict(row, events: list[dict] | None = None) -> dict[str, Any]:
     d["payment_method"] = pm if pm in ("wechat", "alipay") else "wechat"
     d["payment_method_name"] = "支付宝转账" if d["payment_method"] == "alipay" else "微信转账"
     d["deposit_confirmed"] = bool(d.get("deposit_confirmed"))
+    d["balance_confirmed"] = bool(d.get("balance_confirmed"))
+    d["needs_quote_confirm"] = bool(d.get("needs_quote_confirm") or d.get("reference_photo_url"))
+    d["custom_art_fee"] = round(float(d.get("custom_art_fee") or 0.0), 2)
+    raw_qc = d.get("quote_confirmed")
+    d["quote_confirmed"] = bool(1 if raw_qc is None else raw_qc)
+    d["base_recipe_price"] = round(max(0.0, float(d.get("total_price", 0)) - d["custom_art_fee"]), 2)
+    d["candle_number"] = str(d.get("candle_number") or "").strip()
+    d["photo_confirmed_at"] = str(d.get("photo_confirmed_at") or "").strip()
+    d["photo_confirmed"] = bool(d["photo_confirmed_at"])
     d["balance_due"] = round(max(0.0, float(d.get("total_price", 0)) - float(d.get("deposit_paid", 0))), 2)
     d["bom"] = calculate_recipe_bom(
         d["size_inch"], sponge_code=sp, fillings=fl, addons=addons, cake_height=ht, cream_flavor=cf
@@ -706,6 +793,7 @@ def create_order(
     card_text: str = "",
     allergies: str = "",
     reference_photo_url: str = "",
+    candle_number: str = "",
     payment_method: str = "wechat",
     customer_phone_tail: str = "0000",
     source: str = "web_customer",
@@ -728,12 +816,7 @@ def create_order(
     phone_digits = "".join(ch for ch in str(customer_phone_tail) if ch.isdigit())
     phone_tail = phone_digits[-4:] if len(phone_digits) >= 4 else (phone_digits.zfill(4) if phone_digits else "0000")
 
-    # 1. 防爆单产能硬拦截
-    cap = check_daily_capacity(delivery_date, size_inch=size_inch, cake_height=cake_height, db_path=db_path)
-    if not cap["can_accept"]:
-        raise ValueError(cap["reason"])
-
-    # 2. 解析层高、胚体与自由夹心 + 精确算价 + 过敏安全检测
+    # 1. 解析层高、胚体与自由夹心 + 精确算价 + 高危过敏安全检测（食品安全最高优先级）
     quote = calculate_quote(
         size_inch=size_inch,
         sponge_code=sponge_code,
@@ -749,6 +832,17 @@ def create_order(
     if quote["allergy_conflict_warning"]:
         raise ValueError(quote["allergy_conflict_warning"])
 
+    # 2. 全天 + 单时段双维度防爆单硬拦截
+    cap = check_daily_capacity(
+        delivery_date,
+        size_inch=size_inch,
+        cake_height=cake_height,
+        delivery_slot=delivery_slot,
+        db_path=db_path,
+    )
+    if not cap["can_accept"]:
+        raise ValueError(cap["reason"])
+
     sp = quote["sponge_code"]
     fl_list = quote["fillings"]
     ht = quote["cake_height"]
@@ -759,6 +853,10 @@ def create_order(
     deposit = quote["deposit_required"] if deposit_paid is None else round(float(deposit_paid), 2)
     allergies_clean = allergies.strip()
     has_alert = 1 if allergies_clean else 0
+    ref_clean = reference_photo_url.strip()
+    needs_quote_confirm = 1 if ref_clean else 0
+    quote_confirmed = 0 if ref_clean else 1
+    candle_num_clean = candle_number.strip()[:12] if "number_candle" in addon_list else ""
     ts = now_str()
 
     init_db(db_path)
@@ -782,8 +880,9 @@ def create_order(
                 card_text, allergies, has_allergy_alert,
                 capacity_cost, total_price, deposit_paid,
                 status, stock_deducted, payment_method, deposit_confirmed,
-                reference_photo_url, finished_photo_url, notes, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'accepted', 0, ?, 0, ?, '', ?, ?, ?)
+                reference_photo_url, needs_quote_confirm, custom_art_fee, quote_confirmed, candle_number,
+                finished_photo_url, photo_confirmed_at, notes, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'accepted', 0, ?, 0, ?, ?, 0, ?, ?, '', '', ?, ?, ?)
             """,
             (
                 order_id,
@@ -812,7 +911,10 @@ def create_order(
                 quote["total_price"],
                 deposit,
                 payment_method if payment_method in ("wechat", "alipay") else "wechat",
-                reference_photo_url.strip(),
+                ref_clean,
+                needs_quote_confirm,
+                quote_confirmed,
+                candle_num_clean,
                 notes.strip(),
                 ts,
                 ts,
@@ -825,6 +927,8 @@ def create_order(
             else ("店主手录" if source == "merchant_manual" else "顾客自助下单")
         )
         ev_detail = ORDER_STATUS_MAP["accepted"]["desc"]
+        if ref_clean:
+            ev_detail = f"{ev_detail}（含参考样式图，待店主看图确认造型工费后重算 30% 定金）"
         if allergies_clean:
             ev_detail = f"{ev_detail}（高危忌口红标：{allergies_clean}）"
         conn.execute(
@@ -897,6 +1001,7 @@ def _strip_merchant_private_fields(order: dict[str, Any]) -> dict[str, Any]:
         "frosting_hex",
         "addons",
         "addon_names",
+        "candle_number",
         "card_text",
         "allergies",
         "total_price",
@@ -905,11 +1010,18 @@ def _strip_merchant_private_fields(order: dict[str, Any]) -> dict[str, Any]:
         "payment_method",
         "payment_method_name",
         "deposit_confirmed",
+        "balance_confirmed",
         "status",
         "status_label",
         "status_desc",
         "reference_photo_url",
+        "needs_quote_confirm",
+        "custom_art_fee",
+        "quote_confirmed",
+        "base_recipe_price",
         "finished_photo_url",
+        "photo_confirmed_at",
+        "photo_confirmed",
         "notes",
         "review",
         "messages",
@@ -1072,6 +1184,16 @@ def update_order_status(
         if old_status == "completed" and new_status == "cancelled":
             raise ValueError("已完成交付的订单不可取消")
 
+        # 业务铁律：同城专送/闪送单必须先收清 70% 尾款才可安排发车（ready）或直接完单（completed）
+        raw_dt = row["delivery_type"] or "pickup"
+        norm_dt = DELIVERY_LEGACY_ALIAS.get(raw_dt, raw_dt)
+        is_delivery = bool(DELIVERY_RULES.get(norm_dt, {}).get("requires_address", False))
+        if new_status in ("ready", "completed") and is_delivery and not int(row["balance_confirmed"] or 0):
+            bal_due = round(max(0.0, float(row["total_price"]) - float(row["deposit_paid"])), 2)
+            raise ValueError(
+                f"尾款未结清拦截：同城专送订单须先让顾客验图并核收尾款 ¥{bal_due:g}，收齐尾款后才可安排发车！"
+            )
+
         stock_deducted = int(row["stock_deducted"])
         if new_status in STOCK_DEDUCTED_STATUSES and stock_deducted == 0:
             row_dict = dict(row)
@@ -1115,6 +1237,8 @@ def update_order_status(
 
         st_info = ORDER_STATUS_MAP[new_status]
         detail_text = note.strip() if note.strip() else st_info["desc"]
+        if new_status == "cancelled" and stock_deducted == 1 and "损耗" not in detail_text:
+            detail_text = f"{detail_text}（已进入备料阶段，生鲜备料已扣减不可逆，定金按退改须知协商处理）"
         conn.execute(
             """
             INSERT INTO order_events (order_id, status, title, detail, operator, created_at)
@@ -1147,7 +1271,7 @@ def attach_order_photo(
             raise KeyError(f"未找到订单：{order_id}")
         oid = row["id"]
         conn.execute(
-            "UPDATE orders SET finished_photo_url = ?, updated_at = ? WHERE id = ?",
+            "UPDATE orders SET finished_photo_url = ?, photo_confirmed_at = '', updated_at = ? WHERE id = ?",
             (photo_url, ts, oid),
         )
         conn.execute(
@@ -1158,6 +1282,90 @@ def attach_order_photo(
             (oid, row["status"], note.strip() or "已上传新鲜出炉成品照", operator, ts),
         )
     return get_order_detail(order_id, db_path=db_path)
+
+
+def confirm_order_photo(
+    order_id: str,
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """顾客查看出炉成品照后确认颜值与写字无误，同意发车/交付（留证定责闭环）。"""
+    oid = (order_id or "").strip().upper()
+    init_db(db_path)
+    ts = now_str()
+    with db_session(db_path) as conn:
+        row = conn.execute("SELECT * FROM orders WHERE id = ?", (oid,)).fetchone()
+        if not row:
+            raise KeyError(f"未找到订单：{order_id}")
+        if row["status"] == "cancelled":
+            raise ValueError("已取消订单无需验图确认")
+        if not (row["finished_photo_url"] or "").strip():
+            raise ValueError("店主尚未上传出炉成品实拍照，暂无法验图确认")
+        if not (row["photo_confirmed_at"] or "").strip():
+            conn.execute(
+                "UPDATE orders SET photo_confirmed_at = ?, updated_at = ? WHERE id = ?",
+                (ts, ts, oid),
+            )
+            conn.execute(
+                """
+                INSERT INTO order_events (order_id, status, title, detail, operator, created_at)
+                VALUES (?, ?, '✅ 顾客已验图确认', '顾客已核对出炉成品颜值与写字内容无误，确认可以发车/自提', '顾客本人', ?)
+                """,
+                (oid, row["status"], ts),
+            )
+    return _strip_merchant_private_fields(get_order_detail(oid, db_path=db_path))
+
+
+def confirm_order_quote(
+    order_id: str,
+    art_fee: float,
+    note: str = "",
+    operator: str = "店主核价",
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """商家看完顾客参考样式图后，确认造型/手绘工费并自动重算最终总价与 30% 定金。"""
+    oid = (order_id or "").strip().upper()
+    fee = round(float(art_fee), 2)
+    if fee < 0 or fee > 2000:
+        raise ValueError("造型/手绘工费需在 0 ~ 2000 元之间")
+
+    init_db(db_path)
+    ts = now_str()
+    with db_session(db_path) as conn:
+        row = conn.execute("SELECT * FROM orders WHERE id = ?", (oid,)).fetchone()
+        if not row:
+            raise KeyError(f"未找到订单：{order_id}")
+        if row["status"] in ("completed", "cancelled"):
+            raise ValueError("已完成或已取消的订单不可再核价")
+        if int(row["balance_confirmed"] or 0) == 1:
+            raise ValueError("该订单已结清全款，不可再修改核价工费")
+        if int(row["deposit_confirmed"] or 0) == 1:
+            raise ValueError("该订单已核收定金，如需调整工费请先撤销定金标记再核价，防止账目错乱")
+
+        prev_fee = float(row["custom_art_fee"] or 0.0)
+        base_price = round(max(0.0, float(row["total_price"]) - prev_fee), 2)
+        new_total = round(base_price + fee, 2)
+        new_deposit = float(math.floor(new_total * DEPOSIT_RATE))
+        new_balance = round(new_total - new_deposit, 2)
+
+        conn.execute(
+            """
+            UPDATE orders
+            SET custom_art_fee = ?, total_price = ?, deposit_paid = ?, quote_confirmed = 1, updated_at = ?
+            WHERE id = ?
+            """,
+            (fee, new_total, new_deposit, ts, oid),
+        )
+        fee_desc = f"基础配方 ¥{base_price:g} + 造型工费 ¥{fee:g} = 最终总价 ¥{new_total:g}" if fee > 0 else f"按基础造型不另加收工费，最终总价 ¥{new_total:g}"
+        extra_note = f" · {note.strip()}" if note.strip() else ""
+        detail = f"{fee_desc}，已重算 30% 定金 ¥{new_deposit:g}（尾款 ¥{new_balance:g}）{extra_note}"
+        conn.execute(
+            """
+            INSERT INTO order_events (order_id, status, title, detail, operator, created_at)
+            VALUES (?, ?, '🎨 店主已完成看图核价', ?, ?, ?)
+            """,
+            (oid, row["status"], detail, operator, ts),
+        )
+    return get_order_detail(oid, db_path=db_path)
 
 
 def confirm_order_deposit(
@@ -1174,6 +1382,12 @@ def confirm_order_deposit(
         row = conn.execute("SELECT * FROM orders WHERE id = ?", (oid,)).fetchone()
         if not row:
             raise KeyError(f"未找到订单：{order_id}")
+        if confirmed:
+            if row["status"] == "cancelled":
+                raise ValueError("已取消订单不可核收定金")
+            raw_qc = row["quote_confirmed"]
+            if raw_qc is not None and int(raw_qc) == 0:
+                raise ValueError("该单含参考样式图，请先完成「看图核价」重算定金后再标记已收定金")
         conn.execute(
             "UPDATE orders SET deposit_confirmed = ?, updated_at = ? WHERE id = ?",
             (1 if confirmed else 0, ts, oid),
@@ -1184,6 +1398,52 @@ def confirm_order_deposit(
             f"店主已确认收到 {pm_label} 定金 ¥{row['deposit_paid']}，档期已稳妥锁定！"
             if confirmed
             else "店主已重置定金核对状态，请留意微信/支付宝确认。"
+        )
+        conn.execute(
+            """
+            INSERT INTO order_events (order_id, status, title, detail, operator, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (oid, row["status"], title, detail, operator, ts),
+        )
+    return get_order_detail(oid, db_path=db_path)
+
+
+def confirm_order_balance(
+    order_id: str,
+    confirmed: bool = True,
+    operator: str = "店主手动",
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """商家核对并标记已收齐顾客 70% 尾款（收齐尾款方可发车交付，同步顾客进度时间轴）。"""
+    oid = (order_id or "").strip().upper()
+    init_db(db_path)
+    ts = now_str()
+    with db_session(db_path) as conn:
+        row = conn.execute("SELECT * FROM orders WHERE id = ?", (oid,)).fetchone()
+        if not row:
+            raise KeyError(f"未找到订单：{order_id}")
+        if row["status"] == "cancelled":
+            raise ValueError("已取消订单不可核收尾款")
+
+        bal_due = round(max(0.0, float(row["total_price"]) - float(row["deposit_paid"])), 2)
+        if confirmed:
+            # 确认收齐尾款时，一并确保定金状态为已核收（全款结清）
+            conn.execute(
+                "UPDATE orders SET balance_confirmed = 1, deposit_confirmed = 1, updated_at = ? WHERE id = ?",
+                (ts, oid),
+            )
+        else:
+            conn.execute(
+                "UPDATE orders SET balance_confirmed = 0, updated_at = ? WHERE id = ?",
+                (ts, oid),
+            )
+        pm_label = "支付宝转账" if row["payment_method"] == "alipay" else "微信转账"
+        title = "💵 已核收尾款（全款结清）" if confirmed else "尾款状态改为待核对"
+        detail = (
+            f"店主已核收 {pm_label} 尾款 ¥{bal_due:g}（全款 ¥{row['total_price']:g} 已结清），马上安排打包发车/交付！"
+            if confirmed
+            else "店主已重置尾款核对状态，请留意微信/支付宝确认。"
         )
         conn.execute(
             """
@@ -1262,6 +1522,7 @@ def get_inventory_and_shortage_report(
 
     items: list[dict[str, Any]] = []
     purchase_list: list[dict[str, Any]] = []
+    perishable_idle_alerts: list[dict[str, Any]] = []
     critical_count = 0
     low_count = 0
     estimated_total_cost = 0.0
@@ -1272,6 +1533,7 @@ def get_inventory_and_shortage_report(
         needed = round(float(needed_map.get(code, 0.0)), 1)
         after_orders = round(stock - needed, 1)
         shortage = round(max(0.0, needed - stock), 1)
+        perishable_days = INGREDIENT_PERISHABLE_MAP.get(code, 0)
 
         if shortage > 0:
             raw_buy = shortage + safety
@@ -1287,6 +1549,21 @@ def get_inventory_and_shortage_report(
             raw_buy = 0.0
             status = "ok"
             status_label = "库存充足"
+
+        # 易腐生鲜临期损耗识别：有余量、保质期<=3天且统计窗口内待做单零消耗
+        is_perishable_idle = bool(perishable_days > 0 and status == "ok" and needed <= 0 and stock >= safety and stock > 0)
+        if is_perishable_idle:
+            perishable_idle_alerts.append(
+                {
+                    "code": code,
+                    "name": ing["name"],
+                    "category": INGREDIENT_CATEGORY_MAP.get(code, "其他"),
+                    "unit": ing["unit"],
+                    "stock_qty": stock,
+                    "perishable_days": perishable_days,
+                    "suggestion": f"近两日待做零消耗（易腐保质约{perishable_days}天），建议做明日切块/盒子蛋糕清仓或优先主推该口味",
+                }
+            )
 
         if raw_buy > 0:
             if ing["unit"] == "g":
@@ -1323,6 +1600,8 @@ def get_inventory_and_shortage_report(
                 "unit": ing["unit"],
                 "stock_qty": stock,
                 "safety_threshold": safety,
+                "perishable_days": perishable_days,
+                "is_perishable_idle": is_perishable_idle,
                 "needed_qty": needed,
                 "after_orders_qty": after_orders,
                 "shortage_qty": shortage,
@@ -1337,6 +1616,7 @@ def get_inventory_and_shortage_report(
     severity_rank = {"critical": 0, "low": 1, "ok": 2}
     items.sort(key=lambda x: (severity_rank[x["status"]], -x["shortage_qty"], -x["needed_qty"], x["code"]))
     purchase_list.sort(key=lambda x: (severity_rank[x["status"]], -x["shortage_qty"]))
+    perishable_idle_alerts.sort(key=lambda x: (x["perishable_days"], -x["stock_qty"]))
 
     return {
         "window_start": start_str,
@@ -1345,6 +1625,9 @@ def get_inventory_and_shortage_report(
         "critical_count": critical_count,
         "low_count": low_count,
         "estimated_purchase_cost": estimated_total_cost,
+        "cost_disclaimer": "参考估算价（鲜果随城市与季节波动，采购以精确克数/个数为准）",
+        "perishable_idle_count": len(perishable_idle_alerts),
+        "perishable_idle_alerts": perishable_idle_alerts,
         "categories": list(INGREDIENT_CATEGORIES),
         "purchase_list": purchase_list,
         "ingredients": items,
@@ -1412,7 +1695,10 @@ def get_ops_and_restock_brief(
             "critical_count": inventory_report["critical_count"],
             "low_count": inventory_report["low_count"],
             "estimated_purchase_cost": inventory_report["estimated_purchase_cost"],
+            "cost_disclaimer": inventory_report["cost_disclaimer"],
             "purchase_list": inventory_report["purchase_list"],
+            "perishable_idle_count": inventory_report["perishable_idle_count"],
+            "perishable_idle_alerts": inventory_report["perishable_idle_alerts"],
         },
         "feedback_summary": {
             "avg_rating": reviews_bundle["stats"]["avg_rating"],
@@ -1867,9 +2153,10 @@ def create_or_update_review(
     tags: list[str] | None = None,
     comment: str = "",
     is_anonymous: bool = False,
+    photo_url: str = "",
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """顾客收货完成后提交评价，触发 AI 提炼改进建议落库。"""
+    """顾客收货完成后提交评价（支持可选买家秀照片），触发 AI 提炼改进建议落库。"""
     oid = (order_id or "").strip().upper()
     if not oid:
         raise ValueError("缺少订单号")
@@ -1886,6 +2173,7 @@ def create_or_update_review(
     ts = now_str()
     clean_tags = [str(t).strip() for t in (tags or []) if str(t).strip()][:8]
     clean_comment = (comment or "").strip()[:300]
+    clean_photo = (photo_url or "").strip()
 
     with db_session(db_path) as conn:
         ord_row = conn.execute("SELECT * FROM orders WHERE id = ?", (oid,)).fetchone()
@@ -1919,15 +2207,18 @@ def create_or_update_review(
             auto_reply_by = "ai_auto"
             auto_reply_at = ts
 
-        existing = conn.execute("SELECT id, merchant_reply, reply_by FROM order_reviews WHERE order_id = ?", (oid,)).fetchone()
+        existing = conn.execute(
+            "SELECT id, merchant_reply, reply_by, photo_url FROM order_reviews WHERE order_id = ?",
+            (oid,),
+        ).fetchone()
         if existing:
-            # 若原先是店主手动回评则保留；否则按最新评价情绪更新（好评 AI 自动回，差评清空待商家回）
             keep_manual = existing["reply_by"] == "merchant" and bool(existing["merchant_reply"])
+            final_photo = clean_photo if clean_photo else (existing["photo_url"] or "")
             conn.execute(
                 """
                 UPDATE order_reviews
                 SET is_anonymous = ?, rating = ?, taste_rating = ?, visual_rating = ?, delivery_rating = ?,
-                    tags_json = ?, comment = ?, sentiment = ?, needs_attention = ?,
+                    tags_json = ?, comment = ?, photo_url = ?, sentiment = ?, needs_attention = ?,
                     ai_summary = ?, ai_actions_json = ?, ai_source = ?,
                     merchant_reply = ?, reply_by = ?, merchant_replied_at = ?, created_at = ?
                 WHERE order_id = ?
@@ -1940,6 +2231,7 @@ def create_or_update_review(
                     int(delivery_rating),
                     json.dumps(clean_tags, ensure_ascii=False),
                     clean_comment,
+                    final_photo,
                     ai_res["sentiment"],
                     1 if ai_res["needs_attention"] else 0,
                     ai_res["ai_summary"],
@@ -1958,10 +2250,10 @@ def create_or_update_review(
                 INSERT INTO order_reviews (
                     order_id, customer_name, is_anonymous,
                     rating, taste_rating, visual_rating, delivery_rating,
-                    tags_json, comment, sentiment, needs_attention,
+                    tags_json, comment, photo_url, sentiment, needs_attention,
                     ai_summary, ai_actions_json, ai_source,
                     merchant_reply, reply_by, merchant_replied_at, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     oid,
@@ -1973,6 +2265,7 @@ def create_or_update_review(
                     int(delivery_rating),
                     json.dumps(clean_tags, ensure_ascii=False),
                     clean_comment,
+                    clean_photo,
                     ai_res["sentiment"],
                     1 if ai_res["needs_attention"] else 0,
                     ai_res["ai_summary"],
@@ -2093,4 +2386,89 @@ def list_reviews_with_ai_digest(
         },
         "ai_shop_digest": ai_shop_digest,
         "reviews": filtered,
+    }
+
+
+def list_public_reviews(limit: int = 12, db_path: Path | str | None = None) -> dict[str, Any]:
+    """顾客端脱敏口碑展示（严守隐私边界：不暴露单号、手机尾号、地址与商家内部AI诊断）。"""
+    init_db(db_path)
+    with db_session(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT r.id, r.customer_name, r.is_anonymous, r.rating, r.taste_rating, r.visual_rating,
+                   r.delivery_rating, r.tags_json, r.comment, r.photo_url, r.merchant_reply, r.reply_by,
+                   r.created_at, o.size_inch, o.flavor_name
+            FROM order_reviews r
+            JOIN orders o ON r.order_id = o.id
+            ORDER BY r.rating DESC, r.created_at DESC
+            LIMIT ?
+            """,
+            (max(1, min(limit, 30)),),
+        ).fetchall()
+        stat_row = conn.execute(
+            """
+            SELECT COUNT(*) AS cnt, COALESCE(ROUND(AVG(rating), 1), 5.0) AS avg_rating,
+                   COALESCE(SUM(CASE WHEN rating >= 4 THEN 1 ELSE 0 END), 0) AS good_cnt
+            FROM order_reviews
+            """
+        ).fetchone()
+
+    total = int(stat_row["cnt"])
+    avg_rating = float(stat_row["avg_rating"]) if total else 5.0
+    good_rate = int(round((stat_row["good_cnt"] / total) * 100)) if total else 100
+
+    tag_counts: dict[str, int] = {}
+    items: list[dict[str, Any]] = []
+    good_count = 0
+    improve_count = 0
+    with_photo_count = 0
+    for r in rows:
+        tags = json.loads(r["tags_json"] or "[]")
+        for t in tags:
+            if t not in IMPROVE_REVIEW_TAGS:
+                tag_counts[t] = tag_counts.get(t, 0) + 1
+        raw_name = (r["customer_name"] or "").strip()
+        if r["is_anonymous"] or not raw_name:
+            display_name = "匿名同学"
+        elif len(raw_name) >= 2:
+            display_name = f"{raw_name[0]}*{raw_name[-1]}" if len(raw_name) >= 3 else f"{raw_name[0]}*"
+        else:
+            display_name = "校园买家"
+        rating_int = int(r["rating"])
+        has_improve = rating_int <= 3 or any(t in IMPROVE_REVIEW_TAGS for t in tags)
+        if has_improve:
+            improve_count += 1
+        else:
+            good_count += 1
+        photo_u = r["photo_url"] or ""
+        if photo_u:
+            with_photo_count += 1
+        items.append(
+            {
+                "id": r["id"],
+                "display_name": display_name,
+                "rating": rating_int,
+                "is_improve": has_improve,
+                "cake_summary": f"{r['size_inch']}寸 {r['flavor_name']}",
+                "tags": tags,
+                "comment": r["comment"] or "",
+                "photo_url": photo_u,
+                "merchant_reply": r["merchant_reply"] or "",
+                "reply_by": r["reply_by"] or "",
+                "created_date": str(r["created_at"])[:10],
+            }
+        )
+
+    top_tags = [k for k, _ in sorted(tag_counts.items(), key=lambda kv: -kv[1])[:3]]
+    highlight_quote = next((it["comment"] for it in items if it["rating"] >= 5 and it["comment"]), "")
+    return {
+        "total_reviews": total,
+        "avg_rating": avg_rating,
+        "good_rate": good_rate,
+        "good_count": good_count,
+        "improve_count": improve_count,
+        "with_photo_count": with_photo_count,
+        "top_tags": top_tags,
+        "highlight_quote": highlight_quote[:28] + ("…" if len(highlight_quote) > 28 else ""),
+        "reviews": items,
     }

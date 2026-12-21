@@ -185,6 +185,12 @@ def seed_demo_data(db_path: Path | str | None = None, reset: bool = True, anchor
 
             payment_method = "alipay" if (seq_by_day[d_str] % 3 == 0) else "wechat"
             deposit_confirmed = 1 if (status != "accepted" or day_offset <= 0) else 0
+            balance_confirmed = 1 if status in ("ready", "completed") else 0
+            candle_num = ""
+            if "number_candle" in addons:
+                import re as _re
+                m_age = _re.search(r"(\d{1,2})\s*岁", card_text or "")
+                candle_num = m_age.group(1) if m_age else "21"
             conn.execute(
                 """
                 INSERT INTO orders (
@@ -194,9 +200,9 @@ def seed_demo_data(db_path: Path | str | None = None, reset: bool = True, anchor
                     flavor_code, flavor_name, frosting_color, addons_json,
                     card_text, allergies, has_allergy_alert,
                     capacity_cost, total_price, deposit_paid,
-                    status, stock_deducted, payment_method, deposit_confirmed,
-                    finished_photo_url, notes, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)
+                    status, stock_deducted, payment_method, deposit_confirmed, balance_confirmed,
+                    candle_number, finished_photo_url, notes, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)
                 """,
                 (
                     order_id,
@@ -225,6 +231,8 @@ def seed_demo_data(db_path: Path | str | None = None, reset: bool = True, anchor
                     stock_deducted,
                     payment_method,
                     deposit_confirmed,
+                    balance_confirmed,
+                    candle_num,
                     notes,
                     created_str,
                     updated_str,

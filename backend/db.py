@@ -93,8 +93,14 @@ CREATE TABLE IF NOT EXISTS orders (
     stock_deducted INTEGER NOT NULL DEFAULT 0,
     payment_method TEXT NOT NULL DEFAULT 'wechat',
     deposit_confirmed INTEGER NOT NULL DEFAULT 0,
+    balance_confirmed INTEGER NOT NULL DEFAULT 0,
     reference_photo_url TEXT NOT NULL DEFAULT '',
+    needs_quote_confirm INTEGER NOT NULL DEFAULT 0,
+    custom_art_fee REAL NOT NULL DEFAULT 0,
+    quote_confirmed INTEGER NOT NULL DEFAULT 1,
+    candle_number TEXT NOT NULL DEFAULT '',
     finished_photo_url TEXT NOT NULL DEFAULT '',
+    photo_confirmed_at TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -153,6 +159,7 @@ CREATE TABLE IF NOT EXISTS order_reviews (
     delivery_rating INTEGER NOT NULL DEFAULT 5,
     tags_json TEXT NOT NULL DEFAULT '[]',
     comment TEXT NOT NULL DEFAULT '',
+    photo_url TEXT NOT NULL DEFAULT '',
     sentiment TEXT NOT NULL DEFAULT 'positive',
     needs_attention INTEGER NOT NULL DEFAULT 0,
     ai_summary TEXT NOT NULL DEFAULT '',
@@ -198,6 +205,19 @@ def init_db(db_path: Path | str | None = None) -> Path:
             conn.execute("ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'wechat'")
         if "deposit_confirmed" not in cols:
             conn.execute("ALTER TABLE orders ADD COLUMN deposit_confirmed INTEGER NOT NULL DEFAULT 0")
+        if "balance_confirmed" not in cols:
+            conn.execute("ALTER TABLE orders ADD COLUMN balance_confirmed INTEGER NOT NULL DEFAULT 0")
+            conn.execute("UPDATE orders SET balance_confirmed = 1 WHERE status IN ('ready', 'completed')")
+        if "needs_quote_confirm" not in cols:
+            conn.execute("ALTER TABLE orders ADD COLUMN needs_quote_confirm INTEGER NOT NULL DEFAULT 0")
+        if "custom_art_fee" not in cols:
+            conn.execute("ALTER TABLE orders ADD COLUMN custom_art_fee REAL NOT NULL DEFAULT 0")
+        if "quote_confirmed" not in cols:
+            conn.execute("ALTER TABLE orders ADD COLUMN quote_confirmed INTEGER NOT NULL DEFAULT 1")
+        if "candle_number" not in cols:
+            conn.execute("ALTER TABLE orders ADD COLUMN candle_number TEXT NOT NULL DEFAULT ''")
+        if "photo_confirmed_at" not in cols:
+            conn.execute("ALTER TABLE orders ADD COLUMN photo_confirmed_at TEXT NOT NULL DEFAULT ''")
 
         msg_cols = {r["name"] for r in conn.execute("PRAGMA table_info(order_messages)").fetchall()}
         if "image_url" not in msg_cols:
@@ -206,6 +226,8 @@ def init_db(db_path: Path | str | None = None) -> Path:
         rev_cols = {r["name"] for r in conn.execute("PRAGMA table_info(order_reviews)").fetchall()}
         if "reply_by" not in rev_cols:
             conn.execute("ALTER TABLE order_reviews ADD COLUMN reply_by TEXT NOT NULL DEFAULT ''")
+        if "photo_url" not in rev_cols:
+            conn.execute("ALTER TABLE order_reviews ADD COLUMN photo_url TEXT NOT NULL DEFAULT ''")
         ts = now_str()
         for item in INGREDIENT_CATALOG:
             conn.execute(

@@ -27,7 +27,10 @@ from .service import (
     calculate_quote,
     check_capacity_and_stock,
     check_daily_capacity,
+    confirm_order_balance,
     confirm_order_deposit,
+    confirm_order_photo,
+    confirm_order_quote,
     create_message,
     create_order,
     create_or_update_review,
@@ -39,6 +42,7 @@ from .service import (
     get_order_detail,
     list_merchant_message_threads,
     list_orders,
+    list_public_reviews,
     list_reviews_with_ai_digest,
     list_thread_messages,
     reply_to_review,
@@ -99,7 +103,9 @@ class QuoteRequest(BaseModel):
     sweetness: str = Field(default="less_50", description="甜度")
     preset_code: str | None = Field(default=None, description="可选热门特调编码")
     addons: list[str] = Field(default_factory=list, description="可选加料编码列表")
-    delivery_type: str = Field(default="pickup", description="交付方式：pickup / campus_delivery")
+    delivery_type: str = Field(
+        default="pickup", description="交付方式：pickup / delivery_3km / delivery_6km / delivery_far"
+    )
     allergies: str = Field(default="", description="忌口或过敏原备注")
 
 
@@ -122,6 +128,7 @@ class CreateOrderRequest(BaseModel):
     card_text: str = Field(default="", max_length=60)
     allergies: str = Field(default="", max_length=100)
     reference_image_data_url: str = Field(default="", description="顾客可选上传的参考样式图 Base64 DataURL")
+    candle_number: str = Field(default="", max_length=12, description="选配数字蜡烛时填写的具体数字（如 20）")
     payment_method: str = Field(default="wechat", description="定金支付方式：wechat / alipay")
     notes: str = Field(default="", max_length=200)
     source: str = Field(default="web_customer")
@@ -149,6 +156,12 @@ class ConfirmDepositRequest(BaseModel):
     operator: str = Field(default="店主手动")
 
 
+class ConfirmQuoteRequest(BaseModel):
+    art_fee: float = Field(..., ge=0, le=2000, description="造型/手绘工费（元）")
+    note: str = Field(default="", max_length=120, description="核价说明")
+    operator: str = Field(default="店主核价")
+
+
 class CreateMessageRequest(BaseModel):
     thread_key: str = Field(default="", max_length=60)
     order_id: str = Field(default="", max_length=40)
@@ -166,6 +179,7 @@ class CreateReviewRequest(BaseModel):
     tags: list[str] = Field(default_factory=list)
     comment: str = Field(default="", max_length=300)
     is_anonymous: bool = Field(default=False)
+    photo_data_url: str = Field(default="", description="顾客可选上传的收货买家秀实拍图 Base64 DataURL")
 
 
 class ReplyReviewRequest(BaseModel):
@@ -202,9 +216,16 @@ def api_capacity_calendar(
 def api_capacity_check(
     delivery_date: str = Query(...),
     size_inch: int | None = Query(default=None),
+    cake_height: str = Query(default="standard"),
+    delivery_slot: str | None = Query(default=None),
 ) -> dict[str, Any]:
     try:
-        return check_daily_capacity(delivery_date=delivery_date, size_inch=size_inch)
+        return check_daily_capacity(
+            delivery_date=delivery_date,
+            size_inch=size_inch,
+            cake_height=cake_height,
+            delivery_slot=delivery_slot,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -229,7 +250,11 @@ def api_quote(payload: QuoteRequest) -> dict[str, Any]:
 
 
 @app.post("/api/check-capacity-stock")
-def api_check_capacity_stock(payload: QuoteRequest, delivery_date: str = Query(...)) -> dict[str, Any]:
+def api_check_capacity_stock(
+    payload: QuoteRequest,
+    delivery_date: str = Query(...),
+    delivery_slot: str | None = Query(default=None),
+) -> dict[str, Any]:
     try:
         return check_capacity_and_stock(
             delivery_date=delivery_date,
@@ -240,6 +265,7 @@ def api_check_capacity_stock(payload: QuoteRequest, delivery_date: str = Query(.
             cream_flavor=payload.cream_flavor,
             preset_code=payload.preset_code,
             addons=payload.addons,
+            delivery_slot=delivery_slot,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -336,6 +362,7 @@ def api_create_order(payload: CreateOrderRequest) -> dict[str, Any]:
             card_text=payload.card_text,
             allergies=payload.allergies,
             reference_photo_url=ref_photo_url,
+            candle_number=payload.candle_number,
             payment_method=payload.payment_method,
             notes=payload.notes,
             source=payload.source,
@@ -359,6 +386,22 @@ def api_update_order_status(order_id: str, payload: UpdateStatusRequest) -> dict
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.patch("/api/orders/{order_id}/quote")
+def api_confirm_quote(order_id: str, payload: ConfirmQuoteRequest) -> dict[str, Any]:
+    """商家看完参考样式图后确认造型/手绘工费，自动重算最终总价与 30% 定金。"""
+    try:
+        return confirm_order_quote(
+            order_id=order_id,
+            art_fee=payload.art_fee,
+            note=payload.note,
+            operator=payload.operator,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.patch("/api/orders/{order_id}/deposit")
 def api_confirm_deposit(order_id: str, payload: ConfirmDepositRequest) -> dict[str, Any]:
     """商家一键核对/标记已收到顾客 30% 定金。"""
@@ -370,6 +413,23 @@ def api_confirm_deposit(order_id: str, payload: ConfirmDepositRequest) -> dict[s
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.patch("/api/orders/{order_id}/balance")
+def api_confirm_balance(order_id: str, payload: ConfirmDepositRequest) -> dict[str, Any]:
+    """商家一键核对/标记已收齐顾客 70% 尾款（收齐后方可发车配送）。"""
+    try:
+        return confirm_order_balance(
+            order_id=order_id,
+            confirmed=payload.confirmed,
+            operator=payload.operator,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/orders/{order_id}/photo")
@@ -378,6 +438,17 @@ def api_upload_order_photo(order_id: str, payload: UploadPhotoRequest) -> dict[s
     photo_url = _save_base64_image(payload.image_data_url, order_id.strip().upper())
     try:
         return attach_order_photo(order_id=order_id, photo_url=photo_url, note=payload.note)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/orders/{order_id}/confirm-photo")
+def api_confirm_order_photo(order_id: str) -> dict[str, Any]:
+    """顾客查看出炉实拍图后确认颜值与写字无误，同意发车/自提。"""
+    try:
+        return confirm_order_photo(order_id=order_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -460,6 +531,9 @@ def api_create_message(payload: CreateMessageRequest) -> dict[str, Any]:
 
 @app.post("/api/orders/{order_id}/review", status_code=201)
 def api_submit_review(order_id: str, payload: CreateReviewRequest) -> dict[str, Any]:
+    photo_url = ""
+    if payload.photo_data_url.strip():
+        photo_url = _save_base64_image(payload.photo_data_url, f"REV_{order_id.strip().upper()}")
     try:
         return create_or_update_review(
             order_id=order_id,
@@ -470,11 +544,18 @@ def api_submit_review(order_id: str, payload: CreateReviewRequest) -> dict[str, 
             tags=payload.tags,
             comment=payload.comment,
             is_anonymous=payload.is_anonymous,
+            photo_url=photo_url,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/public/reviews")
+def api_public_reviews(limit: int = Query(default=12, ge=1, le=30)) -> dict[str, Any]:
+    """顾客端脱敏口碑摘要与实评展示接口。"""
+    return list_public_reviews(limit=limit)
 
 
 @app.get("/api/reviews")

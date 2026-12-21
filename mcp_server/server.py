@@ -34,6 +34,8 @@ from backend.seed_data import seed_demo_data
 from backend.service import (
     calculate_quote,
     check_capacity_and_stock as svc_check_capacity_and_stock,
+    confirm_order_balance,
+    confirm_order_deposit,
     create_order,
     get_ops_and_restock_brief,
     list_orders,
@@ -282,13 +284,19 @@ def _to_json(data: Any) -> str:
 mcp = _MCPServerBase(
     name="bakedesk",
     instructions=(
-        "你是校园私房定制蛋糕店「焙单助手 BakeDesk Atelier」的智能排单与备料管家。"
-        "蛋糕支持 4 款现烤戚风胚（原味/斑斓/红茶/可可）+ 16 款双层自由搭配夹心（芒果/青提/火龙果/蜜瓜/草莓/蓝莓酱/榴莲/抹茶冻/芋泥/肉松/薄脆巧克力豆/奥利奥法芙娜脆豆/法芙娜榛子巧克力薄脆/葡萄脆啵啵/黄桃/烤布蕾）。"
-        "收到顾客私信定制口语时，严格按顺序调用工具："
-        "1) 先调用 check_capacity_and_stock 查档期防爆单与原料存货；"
-        "2) 再调用 calculate_cake_quote 精准算价（含按尺寸阶梯加价）与过敏冲突校验；"
-        "3) 确认无冲突后调用 manage_cake_order(action='create') 落单；"
-        "4) 推进进度或晚间盘点采购单分别调用 manage_cake_order(action='update_status') 与 get_restock_and_ops_brief。"
+        "你是校园私房定制蛋糕工作室「焙单助手 BakeDesk Atelier」的智能排单与备料管家。"
+        "支持常规双层（2层夹心）与韩式加高三层（Tall Cake，3层夹心）；4款现烤戚风胚（日式原味/茉莉伯爵茶香/鲜榨斑斓/法芙娜黑巧可可）；"
+        "16款自由夹心（鲜果：红颜草莓/大台农鲜芒果/晴王无籽青提/白桃乌龙果肉/鲜蓝莓+手作果酱/手剥金枕榴莲；"
+        "流心奶冻：低糖荔浦芋泥/香草籽烤布蕾/小山园抹茶流心/意式开心果酱(含坚果)/海盐太妃焦糖奶冻；"
+        "脆爽麻薯：拉丝白玉麻薯/咸蛋黄海苔肉松/奥利奥碎+法芙娜脆珠/法芙娜榛子巧克力薄脆(含坚果)/紫葡萄寒天脆啵啵）；"
+        "5款100%动物奶油基底口味（经典原味/伯爵红茶/茉莉龙井/法芙娜黑巧/意式开心果）与3档甜度（标准低甜/5分减糖/3分微糖）；"
+        "交付区分到店自提免费与同城专送（3公里内免配送费/3-6公里+8元/超6公里闪送实付）。"
+        "收到顾客杂乱私信口语时，严格按以下规则编排工具："
+        "1) 先调用 check_capacity_and_stock（传入 delivery_date 与 delivery_slot）核查全天及单时段是否爆单、以及叠加本单后的原料缺口；若单时段已满则主动推荐该日其他有空位时段；"
+        "2) 再调用 calculate_cake_quote 精准算价与高危过敏冲突校验；若发现过敏冲突（如坚果过敏误选开心果/榛子薄脆），绝不强行落单，立刻拦截并给出零冲突的相似口感替代建议；"
+        "3) 确认无冲突且地址齐全后，调用 manage_cake_order(action='create') 落单写入共享 SQLite；"
+        "4) 推进进度调用 manage_cake_order(action='update_status')；同城专送单推进到 ready（发车配送）前须先收齐 70% 尾款，若店主已收到转账，先调用 manage_cake_order(action='confirm_balance') 核收尾款（或 confirm_deposit 核收定金）再推进状态；"
+        "5) 晚间盘点采购与防损耗调用 get_restock_and_ops_brief，重点报出精确克数/个数的采购清单（金额仅作参考估算），并结合返回的 perishable_idle_alerts（近两日零消耗的易腐生鲜余料）为店主生成可直接发小红书/朋友圈的明日特价切块清仓或优先推销话术。"
     ),
 )
 
@@ -296,7 +304,7 @@ mcp = _MCPServerBase(
 @mcp.tool(
     name="check_capacity_and_stock",
     description=(
-        "核查指定日期产能防爆单，并按所选戚风胚（原味/斑斓/红茶/可可）和1-2层自由夹心折算 BOM，核对冰箱存货是否充足。"
+        "核查指定日期及具体交付时段（上午/下午/晚上）是否爆单，并按层高、戚风胚、1-3层自由夹心、奶油口味与配件折算 BOM，核对冰箱存货是否充足。"
     ),
 )
 def tool_check_capacity_and_stock(
@@ -308,12 +316,14 @@ def tool_check_capacity_and_stock(
     cream_flavor: str = "classic_milk",
     addons: list[str] | None = None,
     preset_code: str = "",
+    delivery_slot: str = "",
 ) -> str:
     _ensure_ready_db()
     try:
         sp = _normalize_sponge(sponge_code)
         fl = _normalize_fillings(fillings, preset_code or None)
         ht = _normalize_height(cake_height, len(fl))
+        norm_slot = _normalize_slot(delivery_slot) if (delivery_slot or "").strip() else None
         res = svc_check_capacity_and_stock(
             delivery_date=delivery_date.strip(),
             size_inch=int(size_inch),
@@ -322,6 +332,7 @@ def tool_check_capacity_and_stock(
             fillings=fl,
             cream_flavor=_normalize_cream_flavor(cream_flavor),
             addons=_normalize_addons(addons),
+            delivery_slot=norm_slot,
         )
         return _to_json({"ok": True, **res})
     except Exception as exc:
@@ -371,8 +382,9 @@ def tool_calculate_cake_quote(
     name="manage_cake_order",
     description=(
         "统一读写定制蛋糕排单台账（与网页看板实时共用同一 SQLite）。"
-        "action='create'：落单写入 source='mcp_dm'（支持 sponge_code 胚体 + fillings 双层自由夹心）；"
-        "action='update_status'：更新订单进度（accepted/prepping/making/ready/completed/cancelled），首次备料自动扣料并同步顾客进度条；"
+        "action='create'：落单写入 source='mcp_dm'（支持 sponge_code 胚体 + fillings 1-3层自由夹心）；"
+        "action='update_status'：更新订单进度（accepted/prepping/making/ready/completed/cancelled），首次备料自动扣料；配送单推至 ready 须先核收尾款；"
+        "action='confirm_deposit' / 'confirm_balance'：一句话按单号或昵称核收 30% 定金或 70% 尾款（全款结清并解锁发车）；"
         "action='query'：按单号/昵称/日期查询订单。"
     ),
 )
@@ -415,7 +427,7 @@ def tool_manage_cake_order(
                 delivery_date=d_str,
                 delivery_slot=_normalize_slot(delivery_slot),
                 delivery_type=dtype,
-                delivery_address=delivery_address or ("西门保安亭" if dtype == "campus_delivery" else ""),
+                delivery_address=(delivery_address or "").strip(),
                 size_inch=int(size_inch),
                 cake_height=ht,
                 sponge_code=sp,
@@ -469,6 +481,36 @@ def tool_manage_cake_order(
                 }
             )
 
+        if act in ("confirm_deposit", "confirm_balance"):
+            target_id = order_id.strip()
+            if not target_id and customer_name.strip():
+                matched = list_orders(query=customer_name.strip(), limit=5)
+                active = [o for o in matched if o["status"] not in ("completed", "cancelled")]
+                pick = active[0] if active else (matched[0] if matched else None)
+                if not pick:
+                    return _to_json({"ok": False, "error": f"未找到与「{customer_name}」相关的订单"})
+                target_id = pick["id"]
+            if not target_id:
+                return _to_json({"ok": False, "error": "核收款项需要提供 order_id 或 customer_name"})
+
+            if act == "confirm_deposit":
+                updated = confirm_order_deposit(target_id, confirmed=True, operator="MCP智能体")
+                msg = f"订单 {updated['id']}（{updated['customer_name']}）已核收 30% 定金 ¥{updated['deposit_paid']}，档期已稳妥锁定！"
+            else:
+                updated = confirm_order_balance(target_id, confirmed=True, operator="MCP智能体")
+                msg = f"订单 {updated['id']}（{updated['customer_name']}）已核收 70% 尾款 ¥{updated['balance_due']}（全款 ¥{updated['total_price']} 结清），可立即安排发车交付！"
+            return _to_json(
+                {
+                    "ok": True,
+                    "action": act,
+                    "message": msg,
+                    "order_id": updated["id"],
+                    "deposit_confirmed": updated["deposit_confirmed"],
+                    "balance_confirmed": updated["balance_confirmed"],
+                    "total_price": updated["total_price"],
+                }
+            )
+
         if act == "query":
             q = order_id.strip() or customer_name.strip() or None
             orders = list_orders(
@@ -479,7 +521,12 @@ def tool_manage_cake_order(
             )
             return _to_json({"ok": True, "action": "query", "count": len(orders), "orders": orders})
 
-        return _to_json({"ok": False, "error": f"未知 action：{action}，可选：create / update_status / query"})
+        return _to_json(
+            {
+                "ok": False,
+                "error": f"未知 action：{action}，可选：create / update_status / confirm_deposit / confirm_balance / query",
+            }
+        )
     except Exception as exc:
         return _to_json({"ok": False, "error": str(exc)})
 
@@ -487,8 +534,8 @@ def tool_manage_cake_order(
 @mcp.tool(
     name="get_restock_and_ops_brief",
     description=(
-        "扫描指定日期（默认明天）及未来 days_ahead 天内的待制作自由混搭订单，按配方 BOM 精确核算冰箱原料缺口，"
-        "输出可直接采购的补货清单（含克数/个数与预计采购费用）、高危忌口红名单与分时段制作排程简报。"
+        "扫描指定日期（默认明天）及未来 days_ahead 天内的待制作自由混搭订单，按配方 BOM 精确核算冰箱原料缺口（精确克数/个数）"
+        "与近两日零消耗的易腐生鲜临期余料（perishable_idle_alerts），同时输出当日分时段制作排程简报。"
     ),
 )
 def tool_get_restock_and_ops_brief(
