@@ -41,10 +41,11 @@ def test_mcp_multistep_workflow_shared_sqlite(tmp_path, monkeypatch):
 
     target_day = (anchor + timedelta(days=3)).isoformat()
 
-    # Step 1: 查档期与库存（中文别名：斑斓胚 + [芒果, 芋泥]）
+    # Step 1: 查档期与库存（含时段防爆核查，中文别名：斑斓胚 + [芒果, 芋泥]）
     r1 = json.loads(
         tool_check_capacity_and_stock(
             delivery_date=target_day,
+            delivery_slot="下午",
             size_inch=6,
             sponge_code="斑斓",
             fillings=["芒果", "芋泥"],
@@ -53,8 +54,9 @@ def test_mcp_multistep_workflow_shared_sqlite(tmp_path, monkeypatch):
     )
     assert r1["ok"] is True
     assert r1["can_accept_order"] is True
+    assert r1["capacity"]["requested_slot"] == "下午 14:00-17:00"
 
-    # Step 2: 精准算价（6寸158 + 斑斓胚10 + 芒果0 + 芋泥0 + 蝴蝶结12 + 蜡烛6 + 3公里内免配送费0 = 186）
+    # Step 2: 精准算价（6寸108 + 斑斓胚6 + 芒果0 + 芋泥0 + 蝴蝶结8 + 蜡烛3 + 3公里内免配送费0 = 125）
     r2 = json.loads(
         tool_calculate_cake_quote(
             size_inch=6,
@@ -66,8 +68,8 @@ def test_mcp_multistep_workflow_shared_sqlite(tmp_path, monkeypatch):
         )
     )
     assert r2["ok"] is True
-    assert r2["total_price"] == 186.0
-    assert r2["deposit_required"] == 55.0
+    assert r2["total_price"] == 125.0
+    assert r2["deposit_required"] == 37.0
     assert r2["allergy_conflict_warning"] is None
 
     r2_far = json.loads(
@@ -79,7 +81,7 @@ def test_mcp_multistep_workflow_shared_sqlite(tmp_path, monkeypatch):
             delivery_type="3-6公里专送",
         )
     )
-    assert r2_far["total_price"] == 198.0
+    assert r2_far["total_price"] == 133.0
 
     # Step 3: 落单写入共享 SQLite
     r3 = json.loads(
@@ -123,7 +125,22 @@ def test_mcp_multistep_workflow_shared_sqlite(tmp_path, monkeypatch):
     assert web_view["status"] == "prepping"
     assert web_view["events"][-1]["operator"] == "MCP智能体"
 
-    # Step 5: 夜间出补料与排程简报
-    r5 = json.loads(tool_get_restock_and_ops_brief(target_date=(anchor + timedelta(days=1)).isoformat(), days_ahead=2))
+    # Step 4.5: MCP 语音尝试发车被尾款拦截 -> 一句话核收尾款 -> 成功发车（ready）
+    r_block = json.loads(
+        tool_manage_cake_order(action="update_status", customer_name="小雨", new_status="ready")
+    )
+    assert r_block["ok"] is False and "尾款未结清拦截" in r_block["error"]
+
+    r_bal = json.loads(tool_manage_cake_order(action="confirm_balance", customer_name="小雨"))
+    assert r_bal["ok"] is True and r_bal["balance_confirmed"] is True
+
+    r_ready = json.loads(
+        tool_manage_cake_order(action="update_status", customer_name="小雨", new_status="ready")
+    )
+    assert r_ready["ok"] is True and r_ready["status"] == "ready"
+
+    # Step 5: 夜间出补料、易腐临期余料与排程简报
+    r5 = json.loads(tool_get_restock_and_ops_brief(target_date=(anchor + timedelta(days=1)).isoformat(), days_ahead=1))
     assert r5["ok"] is True
     assert r5["restock_summary"]["critical_count"] >= 3
+    assert r5["restock_summary"]["perishable_idle_count"] >= 1

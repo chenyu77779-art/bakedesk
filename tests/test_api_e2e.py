@@ -53,8 +53,8 @@ def test_full_web_api_and_photo_checkin(tmp_path, monkeypatch):
         },
     )
     assert q_ok.status_code == 200
-    # 158 + 10(茶胚) + 12(6寸抹茶流心) + 0 + (12 + 15) + 12(3-6公里专送) = 219
-    assert q_ok.json()["total_price"] == 219.0
+    # 108 + 6(茶胚) + 8(6寸抹茶流心) + 0 + (8 + 10) + 8(3-6公里专送) = 148
+    assert q_ok.json()["total_price"] == 148.0
     assert q_ok.json()["allergy_conflict_warning"] is None
 
     q_conflict = client.post(
@@ -93,7 +93,8 @@ def test_full_web_api_and_photo_checkin(tmp_path, monkeypatch):
             "sponge_code": "jasmine_tea",
             "fillings": ["matcha_ganache", "oreo_valrhona"],
             "frosting_color": "mint_sage",
-            "addons": ["ribbon_bow", "crown_topper"],
+            "addons": ["ribbon_bow", "crown_topper", "number_candle"],
+            "candle_number": "20",
             "card_text": "小桃20岁闪闪发光",
             "allergies": "少糖",
             "payment_method": "alipay",
@@ -104,10 +105,30 @@ def test_full_web_api_and_photo_checkin(tmp_path, monkeypatch):
     assert create_resp.status_code == 201
     created = create_resp.json()
     oid = created["id"]
-    # 158 + 10 + 12 + 0 + 27 + 0(3公里内免配送费) = 207
-    assert created["total_price"] == 207.0
+    # 108 + 6 + 8 + 0 + (8 + 10 + 3) + 0(3公里内免配送费) = 143
+    assert created["total_price"] == 143.0
+    assert created["needs_quote_confirm"] is True
+    assert created["quote_confirmed"] is False
+    assert created["candle_number"] == "20"
     assert created["payment_method"] == "alipay"
     assert created["deposit_confirmed"] is False
+
+    # 财务防错账校验：待看图核价的订单不可提前标记已收基础定金
+    dep_too_early = client.patch(f"/api/orders/{oid}/deposit", json={"confirmed": True})
+    assert dep_too_early.status_code == 400
+    assert "看图核价" in dep_too_early.json()["detail"]
+
+    # 商家看完顾客参考图，确定造型工费 +35 元 -> 自动重算总价(178)与 30% 定金(53)
+    quote_resp = client.patch(f"/api/orders/{oid}/quote", json={"art_fee": 35, "note": "卡通手绘小狗工费35元"})
+    assert quote_resp.status_code == 200
+    quoted = quote_resp.json()
+    assert quoted["quote_confirmed"] is True
+    assert quoted["custom_art_fee"] == 35.0
+    assert quoted["base_recipe_price"] == 143.0
+    assert quoted["total_price"] == 178.0
+    assert quoted["deposit_paid"] == 53.0
+    assert quoted["balance_due"] == 125.0
+
     dep_resp = client.patch(f"/api/orders/{oid}/deposit", json={"confirmed": True})
     assert dep_resp.status_code == 200 and dep_resp.json()["deposit_confirmed"] is True
     assert created["sponge_code"] == "jasmine_tea"
@@ -126,6 +147,30 @@ def test_full_web_api_and_photo_checkin(tmp_path, monkeypatch):
     assert photo_resp.status_code == 200
     detail = photo_resp.json()
     assert detail["finished_photo_url"].startswith("/uploads/")
+    assert detail["photo_confirmed"] is False
+
+    # 顾客验图确认颜值与写字无误
+    confirm_photo_resp = client.post(f"/api/orders/{oid}/confirm-photo")
+    assert confirm_photo_resp.status_code == 200
+    assert confirm_photo_resp.json()["photo_confirmed"] is True
+    assert confirm_photo_resp.json()["photo_confirmed_at"] != ""
+
+    # 业务铁律校验：同城专送单未结清尾款强行发车（ready）必须被后端硬拦截
+    ready_blocked = client.patch(f"/api/orders/{oid}/status", json={"status": "ready", "operator": "店主手动"})
+    assert ready_blocked.status_code == 400
+    assert "尾款未结清拦截" in ready_blocked.json()["detail"]
+
+    # 核收 70% 尾款后，顺利放行发车（ready）
+    bal_resp = client.patch(f"/api/orders/{oid}/balance", json={"confirmed": True, "operator": "店主发车前核收"})
+    assert bal_resp.status_code == 200
+    assert bal_resp.json()["balance_confirmed"] is True
+
+    # 全款结清后不可再篡改工费核价
+    quote_after_paid = client.patch(f"/api/orders/{oid}/quote", json={"art_fee": 99})
+    assert quote_after_paid.status_code == 400
+
+    ready_ok = client.patch(f"/api/orders/{oid}/status", json={"status": "ready", "operator": "店主手动"})
+    assert ready_ok.status_code == 200 and ready_ok.json()["status"] == "ready"
 
     # 4. 严格隐私隔离查单校验
     assert client.get("/api/customer/track?customer_name=林小桃").status_code == 400
@@ -197,12 +242,23 @@ def test_full_web_api_and_photo_checkin(tmp_path, monkeypatch):
             "delivery_rating": 5,
             "tags": ["奶油轻盈不腻", "水果新鲜"],
             "comment": "动物奶油完全不糊嘴，太好吃啦！",
+            "photo_data_url": f"data:image/png;base64,{TINY_PNG_B64}",
         },
     )
     assert rev_praise.status_code == 201
     assert rev_praise.json()["needs_attention"] is False
     assert rev_praise.json()["reply_by"] == "ai_auto"
+    assert rev_praise.json()["photo_url"].startswith("/uploads/REV_")
     assert len(rev_praise.json()["merchant_reply"]) > 8
+
+    # 顾客端公开脱敏口碑接口校验（包含买家秀与外卖式好评/中差评分类计数且绝不暴露隐私字段）
+    pub_rev = client.get("/api/public/reviews").json()
+    assert pub_rev["total_reviews"] >= 5
+    assert pub_rev["good_count"] >= 2
+    assert pub_rev["improve_count"] >= 2
+    assert pub_rev["with_photo_count"] >= 1
+    assert any(r["photo_url"].startswith("/uploads/REV_") for r in pub_rev["reviews"])
+    assert all("order_id" not in r and "customer_phone_tail" not in r for r in pub_rev["reviews"])
 
     # 商家查看评价汇总与亲自回评差评
     all_revs = client.get("/api/reviews?filter_type=attention").json()

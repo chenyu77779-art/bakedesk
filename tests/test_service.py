@@ -22,13 +22,14 @@ from backend.service import (
 @pytest.fixture()
 def demo_db(tmp_path):
     db_file = tmp_path / "test_bakedesk.db"
-    anchor = date(2026, 12, 17)
+    # 使用固定未来基准日，避免与运行测试当天的时段截单时钟耦合
+    anchor = date.today() + timedelta(days=10)
     seed_demo_data(db_path=db_file, reset=True, anchor_date=anchor)
     return db_file, anchor
 
 
 def test_quote_calculation_precision():
-    """验证 6寸 鲜榨斑斓胚(+10) + 意式开心果酱(+20) + 红颜草莓(+0) + 皇冠(+15) + 丝绒蝴蝶结(+12) + 3-6公里专送(+12) 与 3公里内免费(+0)。"""
+    """验证 6寸(108) + 鲜榨斑斓胚(+6) + 意式开心果酱(+14) + 红颜草莓(+0) + 皇冠(+10) + 丝绒蝴蝶结(+8) + 3-6公里专送(+8) 与 3公里内免费(+0)。"""
     q = calculate_quote(
         size_inch=6,
         sponge_code="pandan",
@@ -37,10 +38,10 @@ def test_quote_calculation_precision():
         delivery_type="delivery_6km",
         allergies="少糖",
     )
-    # 158 + 10 + 20 + 0 + (15 + 12) + 12 = 227.0; deposit = floor(227 * 0.3) = 68
-    assert q["total_price"] == 227.0
-    assert q["deposit_required"] == 68.0
-    assert q["balance_due"] == 159.0
+    # 108 + 6 + 14 + 0 + (10 + 8) + 8 = 154.0; deposit = floor(154 * 0.3) = 46
+    assert q["total_price"] == 154.0
+    assert q["deposit_required"] == 46.0
+    assert q["balance_due"] == 108.0
     assert q["capacity_cost"] == 1.0
     assert q["allergy_conflict_warning"] is None
     assert q["bom_ingredients"]["cream"] == 280.0
@@ -48,7 +49,7 @@ def test_quote_calculation_precision():
     assert q["bom_ingredients"]["strawberry"] == 120.0
     assert q["bom_ingredients"]["sponge_pandan"] == 1.0
 
-    # 3公里内免配送费（¥0）及兼容旧编码 campus_delivery
+    # 3公里内免配送费（¥0）
     q_free = calculate_quote(
         size_inch=6,
         sponge_code="pandan",
@@ -56,7 +57,7 @@ def test_quote_calculation_precision():
         addons=["crown_topper", "ribbon_bow"],
         delivery_type="delivery_3km",
     )
-    assert q_free["total_price"] == 215.0
+    assert q_free["total_price"] == 146.0
     assert q_free["breakdown"]["delivery_fee"] == 0.0
 
     q_far = calculate_quote(
@@ -65,23 +66,23 @@ def test_quote_calculation_precision():
         fillings=["strawberry", "taro_paste"],
         delivery_type="delivery_far",
     )
-    assert q_far["total_price"] == 158.0
+    assert q_far["total_price"] == 108.0
     assert q_far["delivery_badge"] == "运费实结"
 
 
 def test_tiered_filling_price_by_size():
     """验证 4寸 vs 8寸 的自由夹心按尺寸阶梯加价公式精确无误。"""
     q4 = calculate_quote(size_inch=4, sponge_code="original", fillings=["durian", "blueberry_jam"])
-    # 88 + 0 + (12 + 10) = 110
-    assert q4["total_price"] == 110.0
+    # 58 + 0 + (8 + 6) = 72
+    assert q4["total_price"] == 72.0
 
     q8 = calculate_quote(size_inch=8, sponge_code="cocoa", fillings=["durian", "blueberry_jam"])
-    # 238 + 10 + (32 + 28) = 308
-    assert q8["total_price"] == 308.0
+    # 168 + 6 + (22 + 16) = 212
+    assert q8["total_price"] == 212.0
 
 
 def test_tall_three_layer_and_cream_flavor():
-    """验证韩式加高三层 Tall Cake (+28, +0.3产能, 1.28x淡奶油) 与特调奶油口味精确算价及过敏拦截。"""
+    """验证韩式加高三层 Tall Cake (+18, +0.3产能, 1.28x淡奶油) 与特调奶油口味精确算价及过敏拦截。"""
     qt = calculate_quote(
         size_inch=6,
         cake_height="tall",
@@ -90,8 +91,8 @@ def test_tall_three_layer_and_cream_flavor():
         cream_flavor="jasmine_longjing",
         sweetness="light_30",
     )
-    # 158 + 28(加高) + 10(斑斓) + 8(茉莉龙井奶油) + 0 = 204
-    assert qt["total_price"] == 204.0
+    # 108 + 18(加高) + 6(斑斓) + 6(茉莉龙井奶油) + 0 = 138
+    assert qt["total_price"] == 138.0
     assert qt["capacity_cost"] == 1.3
     assert qt["bom_ingredients"]["cream"] == 358.4
     assert qt["sweetness_name"] == "3分微糖"
@@ -278,3 +279,60 @@ def test_ai_review_distinguishes_praise_vs_complaint():
     assert complaint["needs_attention"] is True
     assert complaint["sentiment"] == "improve"
     assert len(complaint["ai_actions"]) >= 2
+
+
+def test_slot_level_overbooking_and_perishable_idle_alerts(demo_db):
+    """验证单时段容量上限（2.5点）防扎堆拦截，以及易腐生鲜近两日零消耗临期预警。"""
+    db_file, anchor = demo_db
+    # 选用未来空白日期测试单时段 2.5 产能点上限（避免与运行测试当天的截单时钟耦合）
+    future_day = (date.today() + timedelta(days=5)).isoformat()
+    create_order(
+        customer_name="陈同学",
+        delivery_date=future_day,
+        delivery_slot="下午 14:00-17:00",
+        size_inch=6,  # 1.0点
+        sponge_code="original",
+        fillings=["strawberry", "taro_paste"],
+        db_path=db_file,
+    )
+    create_order(
+        customer_name="吴同学",
+        delivery_date=future_day,
+        delivery_slot="下午 14:00-17:00",
+        size_inch=8,  # +1.5 -> 下午正好满 2.5 / 2.5，但全天仅 2.5 / 5.0
+        sponge_code="original",
+        fillings=["strawberry", "taro_paste"],
+        db_path=db_file,
+    )
+
+    # 同一天再塞 6寸 到下午时段 -> 即使全天未满，单时段硬拦截并推荐上午/晚上
+    with pytest.raises(ValueError, match="时段档期已满拦截"):
+        create_order(
+            customer_name="林同学",
+            delivery_date=future_day,
+            delivery_slot="下午 14:00-17:00",
+            size_inch=6,
+            sponge_code="original",
+            fillings=["strawberry", "taro_paste"],
+            db_path=db_file,
+        )
+
+    # 改选同一天上午时段 -> 顺畅通过
+    ok_morning = create_order(
+        customer_name="林同学",
+        delivery_date=future_day,
+        delivery_slot="上午 10:00-12:00",
+        size_inch=6,
+        sponge_code="original",
+        fillings=["strawberry", "taro_paste"],
+        db_path=db_file,
+    )
+    assert ok_morning["delivery_slot"] == "上午 10:00-12:00"
+
+    # 验证明天窗口内，库存偏多且零消耗的易腐生鲜（如大台农鲜芒果/榴莲/斑斓胚）被精准识别
+    tomorrow = (anchor + timedelta(days=1)).isoformat()
+    inv = get_inventory_and_shortage_report(target_date=tomorrow, days_ahead=1, db_path=db_file)
+    idle_codes = {x["code"] for x in inv["perishable_idle_alerts"]}
+    assert "mango" in idle_codes
+    assert "durian" in idle_codes
+    assert "box_6" not in idle_codes  # 非易腐包装盒绝不误报临期
