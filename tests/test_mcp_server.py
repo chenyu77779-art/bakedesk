@@ -144,3 +144,33 @@ def test_mcp_multistep_workflow_shared_sqlite(tmp_path, monkeypatch):
     assert r5["ok"] is True
     assert r5["restock_summary"]["critical_count"] >= 3
     assert r5["restock_summary"]["perishable_idle_count"] >= 1
+
+
+def test_mcp_same_name_requires_owner_choice(tmp_path, monkeypatch):
+    """重名或近似称呼时返回候选，不替店主选单收款。"""
+    db_file = tmp_path / "mcp_same_name.db"
+    anchor = date.today()
+    seed_demo_data(db_path=db_file, reset=True, anchor_date=anchor)
+    monkeypatch.setattr("backend.config.DEFAULT_DB_PATH", db_file)
+    monkeypatch.setattr("backend.db.DEFAULT_DB_PATH", db_file)
+    from mcp_server.server import tool_manage_cake_order
+
+    def call(**kwargs):
+        return json.loads(tool_manage_cake_order(**kwargs))
+
+    ids = [
+        call(
+            action="create",
+            customer_name="王同学",
+            delivery_date=(anchor + timedelta(days=offset)).isoformat(),
+            size_inch=4,
+            fillings=["芋泥"],
+        )["order"]["id"]
+        for offset in (5, 6)
+    ]
+    dup = call(action="confirm_balance", customer_name="王同学")
+    assert dup["ok"] is False
+    assert {c["order_id"] for c in dup["candidates"]} == set(ids)
+    assert all(not get_order_detail(i, db_path=db_file)["balance_confirmed"] for i in ids)
+    assert call(action="confirm_balance", customer_name="草莓")["ok"] is False
+    assert call(action="confirm_balance", order_id=ids[0])["balance_confirmed"] is True

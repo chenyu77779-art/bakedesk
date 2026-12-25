@@ -336,3 +336,33 @@ def test_slot_level_overbooking_and_perishable_idle_alerts(demo_db):
     assert "mango" in idle_codes
     assert "durian" in idle_codes
     assert "box_6" not in idle_codes  # 非易腐包装盒绝不误报临期
+
+
+@pytest.mark.parametrize(
+    ("allergies", "extra"),
+    [
+        ("坚果过敏", {"addons": ["macaron_ring"]}),
+        ("不要草莓", {"addons": ["extra_fruit"]}),
+        ("蓝莓过敏", {"fillings": ["blueberry_jam"]}),
+        ("茶过敏", {"sponge_code": "jasmine_tea"}),
+        ("水果过敏", {"fillings": ["mango"]}),
+        ("鸡蛋过敏", {}),
+        ("牛奶过敏", {}),
+        ("麸质过敏", {}),
+    ],
+)
+def test_allergy_covers_addons_sponge_and_base(allergies, extra):
+    """配件、蛋糕胚和基础用料也必须参与过敏拦截。"""
+    res = calculate_quote(**{"size_inch": 6, "fillings": ["taro_paste"], "allergies": allergies, **extra})
+    assert "高危忌口/过敏冲突" in (res["allergy_conflict_warning"] or "")
+
+
+def test_unknown_allergen_asks_for_manual_check():
+    """认不出的过敏原提示人工确认；普通备注和无过敏不误报。"""
+    unknown = calculate_quote(size_inch=6, fillings=["taro_paste"], allergies="芝麻过敏")
+    assert unknown["allergy_conflict_warning"] is None
+    assert "芝麻过敏" in unknown["allergy_manual_check"]
+    for text in ("", "无过敏", "少奶油", "坚果过敏，少糖", "不含酒精"):
+        ok = calculate_quote(size_inch=6, fillings=["taro_paste"], allergies=text)
+        assert ok["allergy_conflict_warning"] is None
+        assert ok["allergy_manual_check"] is None

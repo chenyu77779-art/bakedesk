@@ -277,6 +277,38 @@ def _ensure_ready_db() -> None:
         seed_demo_data(reset=True)
 
 
+def _find_active_order_id(customer_name: str) -> tuple[str, dict[str, Any] | None]:
+    """按称呼精确查找进行中的订单；不唯一或只是近似时返回候选，由店主确认单号，绝不替店主猜。"""
+    name = customer_name.strip()
+    active = [
+        o
+        for o in list_orders(query=name, limit=300)
+        if name in o["customer_name"] and o["status"] not in ("completed", "cancelled")
+    ]
+    exact = [o for o in active if o["customer_name"] == name]
+    if len(exact) == 1:
+        return exact[0]["id"], None
+    candidates = exact or active
+    if not candidates:
+        return "", {"ok": False, "error": f"没有找到「{name}」进行中的订单，请核对称呼或提供单号"}
+    return "", {
+        "ok": False,
+        "error": f"「{name}」对应 {len(candidates)} 个进行中的订单，请让店主确认后用 order_id 重试，不要自行选择",
+        "candidates": [
+            {
+                "order_id": o["id"],
+                "customer_name": o["customer_name"],
+                "phone_tail": o["customer_phone_tail"],
+                "delivery_date": o["delivery_date"],
+                "delivery_slot": o["delivery_slot"],
+                "cake": f"{o['size_inch']}寸 {o['flavor_name']}",
+                "balance_due": o["balance_due"],
+            }
+            for o in candidates
+        ],
+    }
+
+
 def _to_json(data: Any) -> str:
     return json.dumps(data, ensure_ascii=False, indent=2)
 
@@ -293,7 +325,7 @@ mcp = _MCPServerBase(
         "交付区分到店自提免费与同城专送（3公里内免配送费/3-6公里+8元/超6公里闪送实付）。"
         "收到顾客杂乱私信口语时，严格按以下规则编排工具："
         "1) 先调用 check_capacity_and_stock（传入 delivery_date 与 delivery_slot）核查全天及单时段是否爆单、以及叠加本单后的原料缺口；若单时段已满则主动推荐该日其他有空位时段；"
-        "2) 再调用 calculate_cake_quote 精准算价与高危过敏冲突校验；若发现过敏冲突（如坚果过敏误选开心果/榛子薄脆），绝不强行落单，立刻拦截并给出零冲突的相似口感替代建议；"
+        "2) 再调用 calculate_cake_quote 精准算价与高危过敏冲突校验；若发现过敏冲突（如坚果过敏误选开心果/榛子薄脆），绝不强行落单，立刻拦截并给出零冲突的相似口感替代建议；若返回 allergy_manual_check，必须先提醒店主人工确认；"
         "3) 确认无冲突且地址齐全后，调用 manage_cake_order(action='create') 落单写入共享 SQLite；"
         "4) 推进进度调用 manage_cake_order(action='update_status')；同城专送单推进到 ready（发车配送）前须先收齐 70% 尾款，若店主已收到转账，先调用 manage_cake_order(action='confirm_balance') 核收尾款（或 confirm_deposit 核收定金）再推进状态；"
         "5) 晚间盘点采购与防损耗调用 get_restock_and_ops_brief，重点报出精确克数/个数的采购清单（金额仅作参考估算），并结合返回的 perishable_idle_alerts（近两日零消耗的易腐生鲜余料）为店主生成可直接发小红书/朋友圈的明日特价切块清仓或优先推销话术。"
@@ -454,12 +486,9 @@ def tool_manage_cake_order(
         if act == "update_status":
             target_id = order_id.strip()
             if not target_id and customer_name.strip():
-                matched = list_orders(query=customer_name.strip(), limit=5)
-                active = [o for o in matched if o["status"] not in ("completed", "cancelled")]
-                pick = active[0] if active else (matched[0] if matched else None)
-                if not pick:
-                    return _to_json({"ok": False, "error": f"未找到与「{customer_name}」相关的订单"})
-                target_id = pick["id"]
+                target_id, problem = _find_active_order_id(customer_name)
+                if problem:
+                    return _to_json(problem)
             if not target_id:
                 return _to_json({"ok": False, "error": "更新状态需要提供 order_id 或 customer_name"})
 
@@ -484,12 +513,9 @@ def tool_manage_cake_order(
         if act in ("confirm_deposit", "confirm_balance"):
             target_id = order_id.strip()
             if not target_id and customer_name.strip():
-                matched = list_orders(query=customer_name.strip(), limit=5)
-                active = [o for o in matched if o["status"] not in ("completed", "cancelled")]
-                pick = active[0] if active else (matched[0] if matched else None)
-                if not pick:
-                    return _to_json({"ok": False, "error": f"未找到与「{customer_name}」相关的订单"})
-                target_id = pick["id"]
+                target_id, problem = _find_active_order_id(customer_name)
+                if problem:
+                    return _to_json(problem)
             if not target_id:
                 return _to_json({"ok": False, "error": "核收款项需要提供 order_id 或 customer_name"})
 

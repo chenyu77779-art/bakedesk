@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>焙单助手 BakeDesk · 校园私房定制蛋糕点单与排单台账</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎂</text></svg>" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261221v12" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261224v14" />
 </head>
 <body>
   <!-- 顶部导航栏：品牌 + 双视角一键切换 + 实时同步 -->
@@ -605,7 +605,7 @@
           <div class="progress-bar"><div class="progress-fill" id="kpiTomorrowCapBar" style="width:0%"></div></div>
           <div class="kpi-sub" id="kpiTomorrowStatus">加载中...</div>
         </div>
-        <div class="kpi-card clickable" id="kpiFeedbackCard" title="点击直达评价口碑与 AI 差评复盘">
+        <div class="kpi-card clickable" id="kpiFeedbackCard" title="点击直达评价口碑与差评要点">
           <div class="kpi-label">评价与差评预警</div>
           <div class="kpi-value" id="kpiFeedbackScore">★5.0</div>
           <div class="kpi-sub" id="kpiFeedbackSub">口碑稳定，暂无差评</div>
@@ -768,7 +768,7 @@
 
         <div class="feedback-section-card">
           <div class="form-card-head">
-            <h3>⭐ 顾客原评价（差评标红留你亲自回 · 好评 AI 已代回）</h3>
+            <h3>⭐ 顾客原评价（差评标红留你亲自回 · 好评已自动回复）</h3>
             <div class="filling-cat-tabs" id="reviewFilterTabs">
               <button type="button" class="cat-pill active" data-rfilter="all">全部评价</button>
               <button type="button" class="cat-pill" data-rfilter="attention">⚠️ 差评待处理</button>
@@ -904,7 +904,7 @@
         <h3 id="reviewModalTitle">⭐ 确认收货并评价</h3>
         <button type="button" id="btnCloseReviewModal" class="ghost-btn" style="padding:4px 10px;font-size:12px;">取消</button>
       </div>
-      <p id="reviewModalSub" class="muted-text" style="font-size:12px;margin-bottom:12px;">你的真实反馈与改进意见将由 AI 提炼后发给店主，帮助小店越做越好。</p>
+      <p id="reviewModalSub" class="muted-text" style="font-size:12px;margin-bottom:12px;">你的反馈与改进意见会整理后发给店主，帮助小店越做越好。</p>
 
       <div class="review-star-hero">
         <span class="field-label" style="margin:0;">综合满意度</span>
@@ -977,7 +977,7 @@
   <div id="publicReviewsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card left-align review-modal-card">
       <div class="form-card-head" style="margin-bottom:8px;">
-        <h3>⭐ 校园买家真实口碑</h3>
+        <h3>⭐ 口碑（模拟数据）</h3>
         <button type="button" id="btnClosePublicReviews" class="ghost-btn" style="padding:4px 10px;font-size:12px;">关闭</button>
       </div>
       <div id="publicReviewsHeaderStats" class="public-review-summary"></div>
@@ -1042,6 +1042,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261221v12"></script>
+  <script src="/static/app.js?v=20261224v14"></script>
 </body>
 </html>

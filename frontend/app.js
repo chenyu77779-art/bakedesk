@@ -877,7 +877,7 @@ function renderCatalogOptions() {
     });
   });
 
-  // 4. 4 款现烤风味胚（配真实戚风胚微距实拍图）
+  // 4. 4 款现烤风味胚（配戚风胚示意图）
   $("spongeGrid").innerHTML = cat.sponges
     .map(
       (sp) => `
@@ -905,7 +905,7 @@ function renderCatalogOptions() {
     });
   });
 
-  // 5. 16 款自由夹心（按 3 个独立分类展示，配暖白底圆形微距实拍小图）
+  // 5. 16 款自由夹心（按 3 个独立分类展示，配暖白底圆形示意图）
   renderFillingSlotsBar();
   const maxL = getMaxLayers();
   const activeFillings = state.form.fillings.slice(0, maxL);
@@ -1144,6 +1144,9 @@ async function refreshQuoteAndGuard() {
       }),
     });
     state.latestQuote = quote;
+    if (quote.allergy_manual_check && state.form.allergies.trim() === allergyText) {
+      ribbonEl.textContent = `⚠️ ${quote.allergy_manual_check}`;
+    }
     const hasRefImg = Boolean(state.form.reference_image_data_url);
     $("quoteTotalPrice").textContent = quote.total_price.toFixed(0);
     $("quoteDepositTag").textContent = hasRefImg ? "待看图核价后算定金" : `定金 ¥${quote.deposit_required.toFixed(0)}`;
@@ -1763,7 +1766,7 @@ function renderMerchantSummary() {
     unrepliedAtt > 0
       ? `⚠️ ${unrepliedAtt} 条差评待你亲自回 · 点击处理`
       : attCnt > 0
-      ? `⚠️ ${attCnt} 条差评已回 · 点击看 AI 复盘`
+      ? `⚠️ ${attCnt} 条差评已回 · 点击看差评要点`
       : `共 ${s.total_reviews || 0} 条评价 · 零差评 ✓`;
 
   $("kpiShortageCount").textContent = String(s.critical_shortages);
@@ -2933,7 +2936,7 @@ function renderPublicReviewsModalContent() {
   $("publicReviewsHeaderStats").innerHTML = `
     <div>
       <strong style="color:#d98218;font-size:16px;">★${Number(data.avg_rating || 5).toFixed(1)}</strong>
-      <span style="margin-left:6px;font-weight:700;">好评率 ${data.good_rate}% · 共 ${data.total_reviews} 条脱敏实评</span>
+      <span style="margin-left:6px;font-weight:700;">好评率 ${data.good_rate}% · 共 ${data.total_reviews} 条模拟评价</span>
     </div>
     <div>${(data.top_tags || []).map((t) => `<span class="review-tag-pill">${escapeHtml(t)}</span>`).join("")}</div>`;
 
@@ -3356,7 +3359,7 @@ async function loadMerchantReviews() {
 
     digestEl.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-        <strong>✨ AI 近期差评复盘</strong>
+        <strong>✨ 近期差评要点</strong>
         <span class="hint-pill">${escapeHtml(dg.headline)}</span>
       </div>
       <ul class="ai-digest-compact-list">
@@ -3386,7 +3389,7 @@ async function loadMerchantReviews() {
             replyBlockHtml = `
               <div class="ai-auto-reply-box">
                 <div class="ai-reply-head">
-                  <strong>✨ AI 自动回评</strong>
+                  <strong>✨ 自动回评</strong>
                   <button type="button" class="expand-toggle-btn" style="font-size:11.5px;" data-edit-rev-reply="${rv.id}">编辑</button>
                 </div>
                 <div>${escapeHtml(rv.merchant_reply)}</div>

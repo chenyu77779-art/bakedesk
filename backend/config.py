@@ -144,6 +144,7 @@ SPONGE_RULES: dict[str, dict] = {
         "hex_side_b": "#B9966D",
         "stroke": "#9D7A53",
         "speckle": "#6D4F34",
+        "allergen_tags": ["matcha"],
         "ingredient_code": "sponge_jasmine_tea",
     },
     "pandan": {
@@ -198,6 +199,7 @@ FILLING_RULES: dict[str, dict] = {
         "extra_by_size": {4: 0.0, 6: 0.0, 8: 0.0},
         "color": "#90BE6D",
         "allergen_tag": "",
+        "allergen_tags": ["grape"],
         "ingredients_base": {"green_grape": 110},
     },
     "white_peach": {
@@ -216,6 +218,7 @@ FILLING_RULES: dict[str, dict] = {
         "extra_by_size": {4: 6.0, 6: 10.0, 8: 16.0},
         "color": "#4A4E91",
         "allergen_tag": "",
+        "allergen_tags": ["blueberry"],
         "ingredients_base": {"blueberry": 110},
     },
     "durian": {
@@ -319,6 +322,7 @@ FILLING_RULES: dict[str, dict] = {
         "extra_by_size": {4: 0.0, 6: 0.0, 8: 0.0},
         "color": "#A348A6",
         "allergen_tag": "",
+        "allergen_tags": ["grape"],
         "ingredients_base": {"grape_boba": 85},
     },
 }
@@ -415,6 +419,7 @@ ADDON_RULES: dict[str, dict] = {
     "extra_fruit": {
         "name": "顶部草莓蓝莓瀑布",
         "price": 12.0,
+        "allergen_tags": ["strawberry", "blueberry"],
         "ingredients": {"strawberry": 80, "blueberry": 40},
     },
     "ribbon_bow": {
@@ -435,6 +440,7 @@ ADDON_RULES: dict[str, dict] = {
     "macaron_ring": {
         "name": "法式马卡龙/珍珠糖围边",
         "price": 10.0,
+        "allergen_tags": ["nuts"],  # 马卡龙壳通常用杏仁粉制作
         "ingredients": {"macaron": 3},
     },
 }

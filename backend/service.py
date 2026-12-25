@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import urllib.request
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -44,14 +45,27 @@ from .db import db_session, init_db, now_str
 
 # 各类高危过敏原关键词映射（用于与 16 款自由夹心逐层做安全交叉拦截）
 ALLERGEN_KEYWORD_RULES: dict[str, tuple[str, ...]] = {
-    "nuts": ("坚果", "榛子", "开心果", "杏仁", "核桃", "花生", "腰果", "巴旦木"),
+    "nuts": ("坚果", "果仁", "榛子", "开心果", "杏仁", "核桃", "花生", "腰果", "巴旦木", "夏威夷果"),
     "mango": ("芒果",),
     "strawberry": ("草莓",),
+    "blueberry": ("蓝莓",),
+    "grape": ("葡萄", "青提", "提子"),
     "durian": ("榴莲",),
-    "peach": ("黄桃", "桃子", "桃过敏"),
+    "peach": ("黄桃", "白桃", "桃子", "桃过敏"),
     "matcha": ("抹茶", "茶过敏", "咖啡因"),
     "pork_floss": ("肉松", "素食", "不吃肉", "清真"),
 }
+# “水果过敏”等统称命中全部鲜果类过敏原
+FRUIT_ALLERGEN_TAGS = {"mango", "strawberry", "blueberry", "grape", "durian", "peach"}
+FRUIT_GROUP_KEYWORDS = ("水果过敏", "鲜果过敏")
+
+# 蛋、奶、麸质是所有款式的基础用料，换夹心也避不开
+BASE_ALLERGEN_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "鸡蛋": ("鸡蛋", "蛋清", "蛋白过敏", "蛋过敏"),
+    "牛奶": ("牛奶", "乳糖", "乳制品", "奶制品", "奶过敏"),
+    "小麦/麸质": ("麸质", "小麦", "面粉", "面筋"),
+}
+NO_ALLERGY_PHRASES = ("无过敏", "没有过敏", "没过敏", "不过敏")
 
 
 def get_catalog() -> dict[str, Any]:
@@ -272,28 +286,49 @@ def calculate_recipe_bom(
     return bom
 
 
+def _allergy_keyword_hit(tag: str, text: str) -> bool:
+    if any(kw in text for kw in ALLERGEN_KEYWORD_RULES.get(tag, ())):
+        return True
+    return tag in FRUIT_ALLERGEN_TAGS and any(kw in text for kw in FRUIT_GROUP_KEYWORDS)
+
+
 def check_allergy_conflict(
     fillings: list[str],
     allergies: str = "",
     cream_flavor: str = "classic_milk",
+    sponge_code: str = "original",
+    addons: list[str] | None = None,
 ) -> str | None:
-    """逐层检测所选自由夹心及奶油基底口味是否与顾客忌口/过敏原存在高危冲突。"""
+    """检测基础用料、奶油、蛋糕胚、夹心与配件是否与顾客忌口/过敏原存在高危冲突。"""
     text = (allergies or "").strip()
     if not text:
         return None
-    cf_cfg = CREAM_FLAVOR_RULES.get(cream_flavor)
-    if cf_cfg and cf_cfg.get("allergen_tag"):
-        kws = ALLERGEN_KEYWORD_RULES.get(cf_cfg["allergen_tag"], ())
-        if kws and any(kw in text for kw in kws):
-            return f"高危忌口/过敏冲突：所选奶油口味「{cf_cfg['name']}」与备注「{text}」冲突，请更换奶油口味！"
-    for code in fillings:
-        cfg = FILLING_RULES.get(code)
+    for label, keywords in BASE_ALLERGEN_KEYWORDS.items():
+        if any(kw in text for kw in keywords):
+            return f"高危忌口/过敏冲突：本店所有蛋糕都含{label}，与备注「{text}」冲突，请先联系店主确认，暂不能直接下单！"
+
+    parts = [("奶油口味", CREAM_FLAVOR_RULES.get(cream_flavor)), ("蛋糕胚", SPONGE_RULES.get(sponge_code))]
+    parts += [("夹心", FILLING_RULES.get(code)) for code in fillings]
+    parts += [("配件", ADDON_RULES.get(code)) for code in addons or []]
+    for kind, cfg in parts:
         if not cfg:
             continue
-        tag = cfg.get("allergen_tag") or ""
-        keywords = ALLERGEN_KEYWORD_RULES.get(tag, ())
-        if keywords and any(kw in text for kw in keywords):
-            return f"高危忌口/过敏冲突：所选夹心「{cfg['name']}」与备注「{text}」冲突，请立即更换该层夹心！"
+        tags = cfg.get("allergen_tags") or ([cfg["allergen_tag"]] if cfg.get("allergen_tag") else [])
+        if any(_allergy_keyword_hit(tag, text) for tag in tags):
+            return f"高危忌口/过敏冲突：所选{kind}「{cfg['name']}」与备注「{text}」冲突，请更换该项！"
+    return None
+
+
+def check_allergy_needs_manual(allergies: str = "") -> str | None:
+    """备注写了过敏但系统认不出具体过敏原时，提示人工确认，不默默放行。"""
+    known = [kw for kws in ALLERGEN_KEYWORD_RULES.values() for kw in kws]
+    known += [kw for kws in BASE_ALLERGEN_KEYWORDS.values() for kw in kws]
+    known += list(FRUIT_GROUP_KEYWORDS)
+    for seg in re.split(r"[，,。；;、！!\s]+", allergies or ""):
+        if not any(w in seg for w in ("过敏", "不耐")) or any(p in seg for p in NO_ALLERGY_PHRASES):
+            continue
+        if not any(kw in seg for kw in known):
+            return f"系统无法自动核对「{seg}」，请店主与顾客人工确认用料后再制作"
     return None
 
 
@@ -367,7 +402,9 @@ def calculate_quote(
         cake_height=ht,
         cream_flavor=cf_key,
     )
-    conflict = check_allergy_conflict(fl_list, allergies, cream_flavor=cf_key)
+    conflict = check_allergy_conflict(
+        fl_list, allergies, cream_flavor=cf_key, sponge_code=sp, addons=addon_list
+    )
 
     return {
         "size_inch": size_inch,
@@ -403,6 +440,7 @@ def calculate_quote(
         "capacity_cost": cap_cost,
         "bom_ingredients": bom,
         "allergy_conflict_warning": conflict,
+        "allergy_manual_check": check_allergy_needs_manual(allergies),
     }
 
 
@@ -931,6 +969,8 @@ def create_order(
             ev_detail = f"{ev_detail}（含参考样式图，待店主看图确认造型工费后重算 30% 定金）"
         if allergies_clean:
             ev_detail = f"{ev_detail}（高危忌口红标：{allergies_clean}）"
+        if quote["allergy_manual_check"]:
+            ev_detail = f"{ev_detail}（{quote['allergy_manual_check']}）"
         conn.execute(
             """
             INSERT INTO order_events (order_id, status, title, detail, operator, created_at)
@@ -2356,10 +2396,10 @@ def list_reviews_with_ai_digest(
         top_praise = [k for k, _ in sorted(praise_tags.items(), key=lambda kv: -kv[1])[:3]]
 
         if attention_list:
-            headline = f"近 {total} 单均分 ★{avg_rating} · {len(attention_list)} 条差评/改进（{unreplied_attention} 条待你回复，好评已由 AI 自动答谢）"
+            headline = f"近 {total} 单均分 ★{avg_rating} · {len(attention_list)} 条差评/改进（{unreplied_attention} 条待你回复，好评已自动答谢）"
             top_actions = seen_actions[:3]
         else:
-            headline = f"近 {total} 单均分 ★{avg_rating} · 零差评，好评均已由 AI 自动答谢 ✓"
+            headline = f"近 {total} 单均分 ★{avg_rating} · 零差评，好评均已自动答谢 ✓"
             top_actions = ["出品稳定，继续保持当前减糖与固形标准即可"]
 
         ai_shop_digest = {
